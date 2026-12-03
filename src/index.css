@@ -1,0 +1,792 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+/* ============================================================================
+   Hermes — Calm Editorial Light (Default) & Neutral Graphite Dark
+   Clean, crisp, restrained surfaces inspired by Apple / Claude / Linear.
+   Zero neon glows, zero gimmicky gradients, pure typography & tactile motion.
+   ============================================================================ */
+
+:root {
+  --font-serif: 'Georgia', 'Iowan Old Style', 'Songti SC', 'Noto Serif SC', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace;
+
+  /* Restrained Ink & Accent */
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent-border: rgba(37, 99, 235, 0.22);
+
+  /* Semantic */
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.10);
+  --warn: #ca8a04;
+  --warn-soft: rgba(202, 138, 4, 0.11);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.10);
+
+  /* Editorial Light Surfaces (Default) */
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f7f7f5;
+  --bg-elevated: #ffffff;
+  --bg-panel: #fafaf9;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #f1f1ee;
+  --bg-hover: rgba(24, 24, 27, 0.045);
+  --bg-active: rgba(24, 24, 27, 0.075);
+  --border-subtle: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.16);
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #8e8e93;
+  --ink-btn: #1c1c1e;
+  --ink-btn-text: #ffffff;
+  --bubble-user: #e8f0fe;
+  --bubble-user-border: rgba(37, 99, 235, 0.14);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-float: 0 12px 36px -8px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-rim: rgba(24, 24, 27, 0.09);
+  --glass-shadow: 0 8px 28px -6px rgba(0, 0, 0, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --island-shadow: 0 22px 54px -16px rgba(15, 23, 42, 0.15), 0 6px 20px -6px rgba(15, 23, 42, 0.07), 0 0 0 0.5px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --code-bg: #f6f6f4;
+  --code-text: #27272a;
+}
+
+.dark {
+  /* Neutral Graphite Dark (No purple/neon) */
+  --accent: #60a5fa;
+  --accent-strong: #93c5fd;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent-border: rgba(96, 165, 250, 0.28);
+
+  --ok: #22c55e;
+  --ok-soft: rgba(34, 197, 94, 0.14);
+  --warn: #eab308;
+  --warn-soft: rgba(234, 179, 8, 0.14);
+  --err: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.14);
+
+  --bg-canvas: #121214;
+  --bg-sidebar: #18181b;
+  --bg-elevated: #1c1c20;
+  --bg-panel: #161619;
+  --bg-surface: #1c1c20;
+  --bg-surface-2: #25252a;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.095);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --ink-btn: #f4f4f5;
+  --ink-btn-text: #121214;
+  --bubble-user: #20304d;
+  --bubble-user-border: rgba(96, 165, 250, 0.22);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 16px 48px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --glass-bg: rgba(24, 24, 27, 0.76);
+  --glass-rim: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.44), 0 2px 8px -1px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --island-shadow: 0 26px 64px -14px rgba(0, 0, 0, 0.68), 0 8px 24px -6px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --code-bg: #18181c;
+  --code-text: #e4e4e7;
+}
+
+/* ============================================================================
+   Curated Editorial Palettes (Orthogonal to Light / Dark Mode — inspired by DS-Bot)
+   ============================================================================ */
+
+/* Paper: Warm editorial cream & terracotta accent (Claude / Paper feel) */
+html[data-palette="paper"] {
+  --accent: #d97757;
+  --accent-strong: #c46142;
+  --accent-soft: rgba(217, 119, 87, 0.12);
+  --accent-border: rgba(217, 119, 87, 0.28);
+  --bg-canvas: #faf9f5;
+  --bg-sidebar: #f3f0e8;
+  --bg-elevated: #ffffff;
+  --bg-panel: #f7f5ee;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #ebe7dc;
+  --text-primary: #1f1e1b;
+  --text-secondary: #59554d;
+  --text-muted: #8a8478;
+  --ink-btn: #2b2a26;
+  --ink-btn-text: #faf9f5;
+  --bubble-user: #efe9dc;
+  --bubble-user-border: rgba(120, 95, 65, 0.16);
+  --glass-bg: rgba(250, 249, 245, 0.8);
+  --code-bg: #f3f0e8;
+}
+html.dark[data-palette="paper"] {
+  --accent: #e08a6d;
+  --accent-strong: #eca085;
+  --accent-soft: rgba(224, 138, 109, 0.16);
+  --accent-border: rgba(224, 138, 109, 0.3);
+  --bg-canvas: #1f1e1b;
+  --bg-sidebar: #262521;
+  --bg-elevated: #2a2925;
+  --bg-panel: #23221e;
+  --bg-surface: #2a2925;
+  --bg-surface-2: #34322d;
+  --text-primary: #f3f0e8;
+  --text-secondary: #b6b0a4;
+  --text-muted: #837d72;
+  --ink-btn: #f3f0e8;
+  --ink-btn-text: #1f1e1b;
+  --bubble-user: #38332c;
+  --bubble-user-border: rgba(224, 138, 109, 0.24);
+  --glass-bg: rgba(38, 37, 33, 0.8);
+  --code-bg: #24231f;
+}
+
+/* Mono: Ultra-minimal monochrome ink */
+html[data-palette="mono"] {
+  --accent: #18181b;
+  --accent-strong: #09090b;
+  --accent-soft: rgba(24, 24, 27, 0.08);
+  --accent-border: rgba(24, 24, 27, 0.22);
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f7f7f7;
+  --bg-panel: #fafafa;
+  --bg-surface-2: #efefef;
+  --bubble-user: #141414;
+  --bubble-user-border: rgba(0, 0, 0, 0.2);
+  --bubble-user-text: #ffffff;
+  --glass-bg: rgba(255, 255, 255, 0.82);
+}
+html.dark[data-palette="mono"] {
+  --accent: #f4f4f5;
+  --accent-strong: #ffffff;
+  --accent-soft: rgba(244, 244, 245, 0.12);
+  --accent-border: rgba(244, 244, 245, 0.26);
+  --bg-canvas: #0f0f0f;
+  --bg-sidebar: #161616;
+  --bg-elevated: #1c1c1c;
+  --bg-panel: #141414;
+  --bg-surface: #1c1c1c;
+  --bg-surface-2: #242424;
+  --bubble-user: #f2f2f2;
+  --bubble-user-border: rgba(255, 255, 255, 0.2);
+  --bubble-user-text: #111111;
+  --glass-bg: rgba(22, 22, 22, 0.8);
+}
+
+/* Moonlight: Cool slate-blue daylight / deep midnight navy */
+html[data-palette="moonlight"] {
+  --accent: #1e86ff;
+  --accent-strong: #156de0;
+  --accent-soft: rgba(30, 134, 255, 0.11);
+  --accent-border: rgba(30, 134, 255, 0.26);
+  --bg-canvas: #f7f9fc;
+  --bg-sidebar: #eef2f8;
+  --bg-elevated: #ffffff;
+  --bg-panel: #f2f5fa;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #e4eaf4;
+  --text-primary: #121826;
+  --text-secondary: #475569;
+  --text-muted: #7c8ba1;
+  --ink-btn: #162447;
+  --ink-btn-text: #ffffff;
+  --bubble-user: #e1ecff;
+  --bubble-user-border: rgba(30, 134, 255, 0.2);
+  --glass-bg: rgba(247, 249, 252, 0.8);
+  --code-bg: #eef2f8;
+}
+html.dark[data-palette="moonlight"] {
+  --accent: #4f9dff;
+  --accent-strong: #7db8ff;
+  --accent-soft: rgba(79, 157, 255, 0.16);
+  --accent-border: rgba(79, 157, 255, 0.3);
+  --bg-canvas: #0b1020;
+  --bg-sidebar: #10172a;
+  --bg-elevated: #141c33;
+  --bg-panel: #0e1526;
+  --bg-surface: #141c33;
+  --bg-surface-2: #1c2642;
+  --text-primary: #e8edf7;
+  --text-secondary: #9aa8c4;
+  --text-muted: #697896;
+  --ink-btn: #e8edf7;
+  --ink-btn-text: #0b1020;
+  --bubble-user: #1e325c;
+  --bubble-user-border: rgba(79, 157, 255, 0.28);
+  --glass-bg: rgba(16, 23, 42, 0.8);
+  --code-bg: #11192e;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea, option {
+  font-family: inherit;
+}
+
+.font-serif-brand {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Crisp surface primitives */
+.glass-panel {
+  background: var(--bg-sidebar);
+  border-color: var(--border-subtle);
+}
+
+.glass-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.bg-ink-btn {
+  background: var(--ink-btn);
+  color: var(--ink-btn-text);
+}
+
+/* Subtle shimmer for thinking & loading */
+@keyframes shimmer-sweep {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.shimmer-text {
+  background: linear-gradient(
+    90deg,
+    var(--text-muted) 0%,
+    var(--text-primary) 50%,
+    var(--text-muted) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-sweep 2s linear infinite;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface-2) 0%,
+    var(--bg-hover) 50%,
+    var(--bg-surface-2) 100%
+  );
+  background-size: 220% 100%;
+  animation: shimmer-sweep 1.5s ease-in-out infinite;
+}
+
+/* Minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.38);
+}
+
+/* Clean Editorial Markdown */
+.hermes-md {
+  color: var(--text-primary);
+  line-height: 1.72;
+  font-size: 0.9375rem;
+  word-break: break-word;
+}
+.hermes-md > *:first-child { margin-top: 0; }
+.hermes-md > *:last-child { margin-bottom: 0; }
+.hermes-md p { margin: 0.6em 0; }
+.hermes-md h1, .hermes-md h2, .hermes-md h3, .hermes-md h4 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin: 1.15em 0 0.45em;
+  line-height: 1.35;
+}
+.hermes-md h1 { font-size: 1.3rem; }
+.hermes-md h2 { font-size: 1.12rem; }
+.hermes-md h3 { font-size: 1rem; }
+.hermes-md ul, .hermes-md ol { margin: 0.55em 0; padding-left: 1.45em; }
+.hermes-md ul { list-style-type: disc; }
+.hermes-md ol { list-style-type: decimal; }
+.hermes-md li { margin: 0.22em 0; }
+.hermes-md blockquote {
+  margin: 0.7em 0;
+  padding: 0.35em 0.9em;
+  border-left: 2.5px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.hermes-md hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.1em 0;
+}
+.hermes-md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--accent-border);
+}
+.hermes-md a:hover {
+  text-decoration-color: var(--accent);
+}
+.hermes-md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  padding: 0.12em 0.38em;
+  border-radius: 5px;
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+}
+.hermes-md table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  font-size: 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.hermes-md th, .hermes-md td {
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+}
+.hermes-md th {
+  background: var(--bg-surface-2);
+  font-weight: 600;
+}
+.hermes-md tr:last-child td { border-bottom: 0; }
+
+/* Highlight.js calm neutral syntax colors */
+.hljs { color: var(--code-text); background: transparent; }
+.hljs-comment, .hljs-quote { color: #71717a; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-meta { color: #9333ea; }
+.hljs-string, .hljs-attr, .hljs-addition { color: #059669; }
+.hljs-number, .hljs-literal, .hljs-type, .hljs-built_in { color: #0284c7; }
+.hljs-title, .hljs-section, .hljs-function { color: #2563eb; }
+.hljs-variable, .hljs-template-variable, .hljs-deletion { color: #e11d48; }
+
+.dark .hljs-keyword, .dark .hljs-selector-tag, .dark .hljs-meta { color: #c084fc; }
+.dark .hljs-string, .dark .hljs-attr, .dark .hljs-addition { color: #34d399; }
+.dark .hljs-number, .dark .hljs-literal, .dark .hljs-type, .dark .hljs-built_in { color: #38bdf8; }
+.dark .hljs-title, .dark .hljs-section, .dark .hljs-function { color: #93c5fd; }
+.dark .hljs-variable, .dark .hljs-template-variable, .dark .hljs-deletion { color: #fb7185; }
+
+/* ============================================================================
+   Living Bot Avatars, Floating Glass Pill & Dual-Spring Motion Primitives
+   Inspired by DS-Bot's restrained character motion & tactile glass surfaces.
+   ============================================================================ */
+
+.hb-mark {
+  display: inline-block;
+  flex: none;
+  position: relative;
+  line-height: 0;
+}
+.hb-mark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hb-mark .hb-b,
+.hb-mark .hb-eye,
+.hb-mark .hb-eyes,
+.hb-mark .hb-gaze {
+  transform-box: fill-box;
+}
+.hb-mark .hb-b {
+  transform-origin: 50% 100%;
+}
+.hb-mark .hb-eye,
+.hb-mark .hb-eyes {
+  transform-origin: center;
+}
+.hb-mark[data-live] .hb-b,
+.hb-mark[data-live] .hb-mark-img {
+  transition:
+    rotate 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
+    translate 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 0.28s ease-out;
+}
+.hb-mark[data-live] .hb-eye {
+  transition: scale 0.14s ease-in;
+}
+.hb-mark[data-live] .hb-eye-happy {
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+
+/* Lively idle blinks & gentle micro-fidgets */
+html:not([data-motion="quiet"]):not([data-motion="normal"]) .hb-mark[data-live]:is([data-state="idle"], [data-state="alert"]) .hb-eye {
+  animation: hb-blink-idle 5.4s linear infinite;
+  animation-delay: var(--hb-delay, 0s);
+}
+html:not([data-motion="quiet"]):not([data-motion="normal"]) .hb-mark[data-live][data-state="idle"][data-fidget="hop"] .hb-b {
+  animation: hb-fidget-hop 9.5s ease-in-out var(--hb-fidget-delay, 0s) infinite;
+}
+html:not([data-motion="quiet"]):not([data-motion="normal"]) .hb-mark[data-live][data-state="idle"][data-fidget="sway"] .hb-b {
+  animation: hb-fidget-sway 9.5s ease-in-out var(--hb-fidget-delay, 0s) infinite;
+}
+html:not([data-motion="quiet"]):not([data-motion="normal"]) .hb-mark[data-live][data-state="idle"][data-fidget="stretch"] .hb-b {
+  animation: hb-fidget-stretch 9.5s ease-in-out var(--hb-fidget-delay, 0s) infinite;
+}
+html:not([data-motion="quiet"]):not([data-motion="normal"]) .hb-mark[data-live][data-state="idle"][data-fidget="look"] .hb-eyes {
+  animation: hb-fidget-look 9.5s ease-in-out var(--hb-fidget-delay, 0s) infinite;
+}
+
+/* Hover petting: hovering a sidebar Bot row or avatar makes the character lean & smile */
+html:not([data-motion="quiet"]) .hb-pet-target:hover .hb-mark[data-live]:is([data-state="idle"], [data-state="alert"]):not(.hb-mark-poke) :is(.hb-b, .hb-mark-img),
+html:not([data-motion="quiet"]) .hb-mark[data-live][data-pet]:is([data-state="idle"], [data-state="alert"]):not(.hb-mark-poke):hover :is(.hb-b, .hb-mark-img) {
+  rotate: 8deg;
+  translate: 4% -1%;
+  animation: hb-nuzzle 0.8s ease-in-out 0.3s infinite;
+}
+html:not([data-motion="quiet"]) .hb-pet-target:hover .hb-mark[data-live]:is([data-state="idle"], [data-state="alert"]) .hb-eye,
+html:not([data-motion="quiet"]) .hb-mark[data-live][data-pet]:is([data-state="idle"], [data-state="alert"]):hover .hb-eye {
+  scale: 1 0;
+  animation: none;
+}
+html:not([data-motion="quiet"]) .hb-pet-target:hover .hb-mark[data-live]:is([data-state="idle"], [data-state="alert"]) .hb-eye-happy,
+html:not([data-motion="quiet"]) .hb-mark[data-live][data-pet]:is([data-state="idle"], [data-state="alert"]):hover .hb-eye-happy {
+  opacity: 1;
+  transition-delay: 0.08s;
+}
+
+/* Cursor-following gaze on large Hero avatars */
+.hb-mark[data-gaze] .hb-b {
+  translate: calc(var(--hb-gx, 0) * 5%) calc(var(--hb-gy, 0) * 4%);
+  transition: translate 0.18s ease-out;
+}
+.hb-mark[data-gaze] .hb-gaze {
+  transform: translate(calc(var(--hb-gx, 0) * 12%), calc(var(--hb-gy, 0) * 10%));
+  transition: transform 0.18s ease-out;
+}
+html[data-motion="quiet"] .hb-mark[data-gaze] .hb-b {
+  translate: none;
+}
+html[data-motion="quiet"] .hb-mark[data-gaze] .hb-gaze {
+  transform: none;
+}
+
+/* Semantic runtime states */
+.hb-mark[data-state="thinking"] .hb-b {
+  animation: hb-ponder 2.2s ease-in-out infinite;
+}
+.hb-mark[data-state="thinking"] .hb-eyes {
+  animation: hb-squint 2.2s ease-in-out infinite;
+}
+.hb-mark[data-state="searching"] .hb-b {
+  animation: hb-seek 1.05s ease-in-out infinite;
+}
+.hb-mark[data-state="searching"] .hb-eyes {
+  animation: hb-scan 1.6s ease-in-out infinite;
+}
+.hb-mark[data-state="working"] .hb-b {
+  animation: hb-bob 1.55s ease-in-out infinite;
+}
+.hb-mark[data-state="working"]:is([data-shape="squircle"], [data-shape="pill"], [data-shape="blob"], [data-shape="drop"]) .hb-b {
+  animation: hb-squash 1.25s ease-in-out infinite;
+}
+.hb-mark[data-state="working"] .hb-eye {
+  animation: hb-blink 2.4s ease-in-out infinite;
+}
+.hb-mark[data-state="alert"] .hb-b {
+  animation: hb-hop 1.25s cubic-bezier(0.3, 0.7, 0.4, 1) 2;
+}
+.hb-mark[data-state="done"] .hb-b,
+.hb-mark[data-state="done"] .hb-mark-img {
+  animation: hb-done 1.6s linear 1;
+  transform-origin: 50% 100%;
+}
+.hb-mark[data-shape="image"]:not([data-state="idle"]):not([data-state="done"]) .hb-mark-img {
+  animation: hb-bob 1.55s ease-in-out infinite;
+}
+
+/* Poke flip easter egg on click */
+.hb-mark[data-poke] {
+  cursor: pointer;
+}
+.hb-mark-poke .hb-b {
+  animation: hb-poke 0.76s cubic-bezier(0.3, 0.7, 0.4, 1) 1 !important;
+  transform-origin: 50% 60% !important;
+}
+.hb-mark-poke .hb-mark-img {
+  animation: hb-poke-img 0.56s ease-out 1 !important;
+}
+html[data-motion="quiet"] .hb-mark-poke :is(.hb-b, .hb-mark-img) {
+  animation: none !important;
+}
+
+@keyframes hb-blink-idle {
+  0%, 29.6%, 35%, 69.2%, 74.6%, 100% { transform: scaleY(1); }
+  32.2%, 71.8% { transform: scaleY(0.03); }
+  33.8%, 73.4% { transform: scaleY(1.06); }
+}
+@keyframes hb-blink {
+  0%, 42%, 50%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.03); }
+  48% { transform: scaleY(1.06); }
+}
+@keyframes hb-fidget-hop {
+  0%, 8%, 100% { transform: none; }
+  3% { transform: translateY(-9%) scale(0.97, 1.04); }
+  5.5% { transform: translateY(0) scale(1.05, 0.95); }
+}
+@keyframes hb-fidget-sway {
+  0%, 10%, 100% { transform: none; }
+  2.5% { transform: rotate(-7deg); }
+  5% { transform: rotate(6deg); }
+  7.5% { transform: rotate(-3deg); }
+}
+@keyframes hb-fidget-stretch {
+  0%, 9%, 100% { transform: none; }
+  4% { transform: scale(0.94, 1.07); }
+  7% { transform: scale(1.03, 0.97); }
+}
+@keyframes hb-fidget-look {
+  0%, 22%, 100% { transform: none; }
+  3%, 9% { transform: translateX(-11%); }
+  12%, 19% { transform: translateX(11%); }
+}
+@keyframes hb-nuzzle {
+  50% { rotate: 13deg; translate: 7% -3%; scale: 1.03 0.97; }
+}
+@keyframes hb-ponder {
+  0%, 100% { transform: translateY(0) rotate(4deg); }
+  50% { transform: translateY(-3%) rotate(7deg); }
+}
+@keyframes hb-squint {
+  0%, 100% { transform: translate(0, -3%) scaleY(0.72); }
+  50% { transform: translate(4%, -4%) scaleY(0.8); }
+}
+@keyframes hb-seek {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-5%) rotate(-1deg); }
+}
+@keyframes hb-scan {
+  0%, 100% { transform: translateX(-11%); }
+  50% { transform: translateX(11%); }
+}
+@keyframes hb-bob {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  30% { transform: translateY(-4%) rotate(-5deg); }
+  65% { transform: translateY(0) rotate(4deg); }
+}
+@keyframes hb-squash {
+  0%, 100% { transform: scale(1, 1); }
+  30% { transform: scale(1.07, 0.91); }
+  55% { transform: translateY(-4%) scale(0.94, 1.07); }
+  80% { transform: scale(1.02, 0.98); }
+}
+@keyframes hb-hop {
+  0%, 55%, 100% { transform: translateY(0) scale(1, 1); }
+  20% { transform: translateY(-14%) scale(0.96, 1.05); }
+  40% { transform: translateY(0) scale(1.06, 0.94); }
+}
+@keyframes hb-done {
+  0% { transform: none; }
+  14% { transform: scale(1.12, 0.88); }
+  28% { transform: scale(0.93, 1.09); }
+  42% { transform: scale(1.04, 0.97); }
+  56%, 100% { transform: none; }
+}
+@keyframes hb-poke {
+  0% { transform: none; }
+  55% { transform: translateY(-16%) rotate(360deg); }
+  78% { transform: translateY(0) scale(1.08, 0.92) rotate(360deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes hb-poke-img {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.14) rotate(-6deg); }
+}
+
+/* Floating Frosted Glass Pill & Dynamic Island */
+.hb-glass-pill {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 0.5px solid var(--glass-rim);
+  box-shadow: var(--glass-shadow);
+}
+.hb-island-shell {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
+  border: 0.5px solid var(--glass-rim);
+  box-shadow: var(--island-shadow);
+}
+.hb-pill-go {
+  width: 0;
+  margin-left: -4px;
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateX(-5px);
+  transition:
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    filter 0.18s ease;
+}
+.hb-pill-trigger:hover .hb-pill-go,
+.hb-pill-trigger:focus-visible .hb-pill-go,
+.hb-pill-trigger[aria-expanded="true"] .hb-pill-go {
+  width: 16px;
+  margin-left: 2px;
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+.hb-pill-go svg {
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hb-pill-trigger[aria-expanded="true"] .hb-pill-go svg {
+  transform: rotate(180deg);
+}
+
+/* Circular tactile icon buttons matching DS-Bot's .bt-round */
+.hb-round-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 0.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-card);
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hb-round-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.hb-round-btn:active {
+  transform: scale(0.92);
+}
+
+/* Dual-spring glide thumb helper */
+.hb-glide-box {
+  position: relative;
+}
+.hb-glide-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07), inset 0 0.5px 0 rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  will-change: transform, width;
+}
+.dark .hb-glide-thumb {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+}
+.hb-glide-thumb[data-hidden] {
+  opacity: 0;
+}
+
+/* Subtle panel view reveal */
+@keyframes hb-tab-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.hb-tab-reveal {
+  animation: hb-tab-reveal 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hb-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.hb-pop-in {
+  animation: hb-pop-in 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Thinking stream soft edge fade masks (DS-Bot .bt-think-text) */
+.hb-think-fade[data-fade="top"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent, #000 18px);
+}
+.hb-think-fade[data-fade="bottom"] {
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 18px);
+  mask-image: linear-gradient(to top, transparent, #000 18px);
+}
+.hb-think-fade[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+}
+
+/* Folded long message bottom dissolve */
+.hb-fold-fade {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+}
+
+/* Frosted Glass Composer Capsule (DS-Bot [data-composer-card]) */
+.hb-glass-composer {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 0.5px solid var(--glass-rim);
+  box-shadow: var(--glass-shadow);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease;
+}
+.hb-glass-composer:focus-within {
+  border-color: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,82 @@
+<svg width="1200" height="320" viewBox="0 0 1200 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg-light" x1="0" y1="0" x2="1200" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="55%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EFF6FF"/>
+    </linearGradient>
+    <radialGradient id="glow-light-1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(240 155) rotate(18) scale(360 220)">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-light-2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(980 85) rotate(-15) scale(340 200)">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="logo-bg-l" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2438"/>
+      <stop offset="100%" stop-color="#0D101B"/>
+    </linearGradient>
+    <linearGradient id="f1-l" x1="14" y1="32" x2="52" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="f2-l" x1="16" y1="42" x2="48" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+    <linearGradient id="f3-l" x1="20" y1="50" x2="42" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#93C5FD"/>
+    </linearGradient>
+    <pattern id="grid-light" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0F172A" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="url(#bg-light)"/>
+  <rect width="1200" height="320" rx="20" fill="url(#grid-light)"/>
+  <rect width="1200" height="320" rx="20" fill="url(#glow-light-1)"/>
+  <rect width="1200" height="320" rx="20" fill="url(#glow-light-2)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="19.25" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <path d="M880 318C940 230 1040 165 1198 145" stroke="#3B82F6" stroke-opacity="0.16" stroke-width="1.5"/>
+  <path d="M930 318C985 245 1068 196 1198 182" stroke="#60A5FA" stroke-opacity="0.12" stroke-width="1.2"/>
+  <path d="M985 318C1030 265 1102 228 1198 220" stroke="#0EA5E9" stroke-opacity="0.1" stroke-width="1"/>
+
+  <g transform="translate(88 94) scale(1.5)">
+    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#logo-bg-l)"/>
+    <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#93C5FD" stroke-opacity="0.24" stroke-width="1.5"/>
+    <path d="M13.5 31.5C22.5 22 36.5 16.5 50.5 16C46.5 23.5 37.5 30 22.5 33.8C17.8 35 12 33.2 13.5 31.5Z" fill="url(#f1-l)"/>
+    <path d="M18 40.5C26 33.5 37 29.2 47.5 28.8C43.5 35.2 35.5 40.2 24 42.6C20 43.4 16.5 41.8 18 40.5Z" fill="url(#f2-l)"/>
+    <path d="M23.5 48.2C29.5 43.2 36.5 40.4 43 40.2C40 44.8 34.5 48.2 27.2 49.6C24.5 50.1 22.2 49.2 23.5 48.2Z" fill="url(#f3-l)"/>
+  </g>
+
+  <text x="216" y="138" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="52" font-weight="700" letter-spacing="-1.2">Hermes Web</text>
+  <rect x="536" y="106" width="68" height="28" rx="14" fill="#DBEAFE" stroke="#93C5FD"/>
+  <text x="570" y="124" text-anchor="middle" fill="#1D4ED8" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="13" font-weight="600">v2.0</text>
+
+  <text x="216" y="178" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="400">新一代自托管多智能体工作台 · 为 Hermes Gateway 打造的现代 Web 客户端</text>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="13" font-weight="500">
+    <rect x="216" y="210" width="152" height="32" rx="16" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <circle cx="234" cy="226" r="4" fill="#0284C7"/>
+    <text x="246" y="230.5" fill="#1E293B">交错式执行时间线</text>
+
+    <rect x="380" y="210" width="164" height="32" rx="16" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <circle cx="398" cy="226" r="4" fill="#4F46E5"/>
+    <text x="410" y="230.5" fill="#1E293B">对话排队与即时打断</text>
+
+    <rect x="556" y="210" width="152" height="32" rx="16" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <circle cx="574" cy="226" r="4" fill="#059669"/>
+    <text x="586" y="230.5" fill="#1E293B">多智能体群聊协同</text>
+
+    <rect x="720" y="210" width="160" height="32" rx="16" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <circle cx="738" cy="226" r="4" fill="#D97706"/>
+    <text x="750" y="230.5" fill="#1E293B">工作区 · 看板 · 定时</text>
+
+    <rect x="892" y="210" width="132" height="32" rx="16" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <circle cx="910" cy="226" r="4" fill="#DB2777"/>
+    <text x="922" y="230.5" fill="#1E293B">4 套主题 · PWA</text>
+  </g>
+</svg>
