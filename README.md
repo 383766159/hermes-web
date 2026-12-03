@@ -28,7 +28,8 @@
   <a href="#-系统架构">系统架构</a> •
   <a href="#-快速开始">快速开始</a> •
   <a href="#-生产部署">生产部署</a> •
-  <a href="#-快捷键一览">快捷键</a>
+  <a href="#-快捷键一览">快捷键</a> •
+  <a href="#-参考项目与致谢">参考项目</a>
 </p>
 
 </div>
@@ -306,6 +307,19 @@ VITE_BASE_PATH=/ pnpm build
 | **样式与动效** | Tailwind CSS v4 · Motion (`motion/react`) · Lucide Icons · Sonner |
 | **状态与数据** | Zustand（持久化状态） · TanStack Query v5 · TanStack Virtual |
 | **富文本与可视化** | React Markdown · remark-gfm · remark-math · KaTeX · Highlight.js · Recharts · `@dnd-kit` |
+
+---
+
+## 🙏 参考项目与致谢
+
+本项目的协议对接、架构演进与交互设计站在以下优秀项目与源码的肩膀之上，特此致谢：
+
+| 项目 | 角色与借鉴内容 |
+| :--- | :--- |
+| **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)** | **上游核心与原版 Web Dashboard**：提供自托管 Hermes Gateway（REST API、`/api/ws` JSON-RPC 2.0 实时事件流、多 Profile 隔离、原生 AI 自动标题生成），以及原版 Web 端的完整功能基准、设置中心体系与中途控制链路。 |
+| **Hermes Mobile 官方客户端**（`ai.nousresearch.hermes.mobile`） | **协议与设计基线参照**：参照官方移动端源码中的零轮询 WebSocket 流式事件模型（`message.*` / `thinking.delta` / `tool.*` / `approval.*` 等事件与本地 reducer）、网关连接拓扑、接口映射与基础视觉色板，并在此基础上重构为桌面优先的三栏现代 Web 工作台。 |
+| **[Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot)** | **UI 美学与工作台交互灵感**：借鉴其精致的界面视觉语言与微交互动效、右侧智能体工作台与对话目录（Inspector / TOC）布局、回复导览胶囊、侧边追问抽屉、执行中间态可见性以及对话中途排队/打断的交互设计。 |
+| **[vastsa/PI-Desktop](https://github.com/vastsa/PI-Desktop)** | **交错式执行时间线参照**：参考其 `TurnProcess` 交错时间轴架构与实现方式，将 Agent 在工具调用间输出的阶段进度播报、按语义分组折叠的工具调用卡片、内联文件 Diff 变更预览及完成态平滑收起融为一体。 |
 
 ---
 
