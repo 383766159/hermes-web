@@ -36,6 +36,7 @@ import { wsPool } from '@/lib/ws';
 import { queryClient } from '@/lib/queryClient';
 import { formatRelativeTime } from '@/lib/format';
 import { getProfileDisplayName } from '@/lib/profiles';
+import { copyTextReliable, isNativeAndroid, saveBlobToNativeAndroid } from '@/lib/nativeBridge';
 import type { GroupRoomSummary, ProfileItem, SessionSummary } from '@/types/gateway';
 
 export type SidebarContextTarget =
@@ -46,6 +47,7 @@ export type SidebarContextTarget =
 export interface SidebarContextState {
   x: number;
   y: number;
+  isTouch?: boolean;
   target: SidebarContextTarget;
 }
 
@@ -101,10 +103,10 @@ export function SidebarContextMenus({
   }, [pickerProfile, pickerSessions, pickerSearch]);
 
   const copyText = (text: string, label: string) => {
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => toast.success(`已复制${label}`))
-      .catch(() => toast.error('复制失败'));
+    void copyTextReliable(text).then((ok) => {
+      if (ok) toast.success(`已复制${label}`);
+      else toast.error('复制失败');
+    });
   };
 
   // Session actions
@@ -136,10 +138,19 @@ export function SidebarContextMenus({
       const prof = s.profile_name || s.profile || activeProfile;
       const data = await apiGet<unknown>(withProfile(`/api/sessions/${encodeURIComponent(s.id)}/export`, prof));
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const filename = `hermes-session-${s.id}.json`;
+      if (isNativeAndroid()) {
+        const saved = await saveBlobToNativeAndroid(blob, filename, 'application/json');
+        if (saved.ok) {
+          toast.success(`已保存至下载目录：${saved.path || filename}`);
+          return;
+        }
+        throw new Error(saved.error || '保存失败');
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `hermes-session-${s.id}.json`;
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
       toast.success('已导出 JSON');
@@ -447,6 +458,7 @@ export function SidebarContextMenus({
         open={Boolean(menu)}
         x={menu?.x ?? 0}
         y={menu?.y ?? 0}
+        asSheet={menu?.isTouch}
         title={title}
         subtitle={subtitle}
         items={items}

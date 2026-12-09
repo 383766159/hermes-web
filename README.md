@@ -13,7 +13,7 @@
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" /></a>
   <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" /></a>
   <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" /></a>
-  <img src="https://img.shields.io/badge/Hermes_Gateway-v0.23+-10B981?style=flat-square" alt="Hermes Gateway" />
+  <img src="https://img.shields.io/badge/Hermes_Gateway-v1.0.0+-10B981?style=flat-square" alt="Hermes Gateway v1.0.0" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -71,12 +71,12 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>⚙️ 9 大模块统一配置中心</h3>
-      <p>支持单智能体与全局双作用域切换：主模型 / 降级链 / 辅助模型路由、自定义 OpenAI 兼容端点、技能与插件市场、MCP 服务管理、消息通道、密钥管理与结构化 / YAML 配置编辑。</p>
+      <h3>⚙️ Hermes 1.0.0 全能力与统一配置中心</h3>
+      <p>完整适配 <strong>Hermes Agent v1.0.0 (The Olympus Release)</strong>：新增定时收件箱（<code>/inbox</code>）、Prompt Cache 实时保活倒计时、子代理 Git Worktree 分支指示、MCP 单工具实时热开关、群聊中途动态增减成员与“等待队友”状态条、<code>plugin.card</code> 插件卡片、GitHub PR / Linear 实时状态胶囊及一键档案备份导出。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🎨 编辑级视觉美学与极客效率</h3>
-      <p>提供 4 套主题色板（<code>Default</code> / <code>Paper</code> / <code>Mono</code> / <code>Moonlight</code>）× 明暗双模式、文档流 / 气泡双排版、<code>⌘F</code> 会话内检索、单轮编辑重发、Prompt 模板、<code>/side</code> 侧边追问、内联媒体 Lightbox 与桌面通知，支持安装为 PWA。</p>
+      <h3>🎨 极简三栏美学与多套主题色板</h3>
+      <p>延续清爽克制的极简三栏工作台：内置 <strong>极简白 / 暖纸白 / 极简黑 / 月光灰</strong> 4 套外观色板、灵动 SVG 智能体头像、可收起极窄图标栏，以及点击工作区文件/产物时自动激活的右侧分屏预览（支持 HTML / Markdown / Git Diff）。</p>
     </td>
   </tr>
 </table>

@@ -80,6 +80,22 @@ function upstreamRequest(
   });
 }
 
+function mergeJarString(prev: string, incoming: string): string {
+  const map = new Map<string, string>();
+  for (const raw of [prev, incoming]) {
+    if (!raw) continue;
+    for (const part of raw.split(';')) {
+      const trimmed = part.trim();
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      map.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
+    }
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
 function toJar(setCookie: string[] | string | undefined): string {
   const arr = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
   return arr
@@ -206,7 +222,7 @@ async function handleProxy(req: IncomingMessage, res: ServerResponse) {
     if (out.headers['content-disposition']) {
       respHeaders['content-disposition'] = String(out.headers['content-disposition']);
     }
-    if (fresh) respHeaders['x-hermes-jar'] = fresh;
+    if (fresh) respHeaders['x-hermes-jar'] = mergeJarString(jar, fresh);
 
     res.writeHead(out.status, respHeaders);
     res.end(out.body);

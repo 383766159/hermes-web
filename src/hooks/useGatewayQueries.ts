@@ -1,6 +1,7 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { apiGet, withProfile } from '@/lib/api';
 import { asList } from '@/lib/format';
+import { isNativeAndroid } from '@/lib/nativeBridge';
 import { wsPool } from '@/lib/ws';
 import type {
   AnalyticsUsageResponse,
@@ -193,8 +194,10 @@ export function useSessionMessages(sessionId: string | undefined, profile = 'def
     queryFn: async () => {
       if (!sessionId) return [] as SessionMessage[];
       // IMPORTANT: Must pass order=latest so sessions with >300 messages never chop off recent turns!
+      // On Android mobile WebView, cap at 120 turns for fast transfer & instant JSON parsing.
+      const msgLimit = isNativeAndroid() ? 120 : 500;
       const res = await apiGet<{ messages?: SessionMessage[] }>(
-        withProfile(`/api/sessions/${encodeURIComponent(sessionId)}/messages?limit=500&order=latest&inline_images=true`, profile),
+        withProfile(`/api/sessions/${encodeURIComponent(sessionId)}/messages?limit=${msgLimit}&order=latest&inline_images=true`, profile),
       );
       return Array.isArray(res?.messages) ? res.messages : asList<SessionMessage>(res, 'messages');
     },
@@ -240,5 +243,78 @@ export function useAnalyticsUsage(days = 30, profile = 'default') {
     enabled: connected,
     staleTime: 45_000,
     placeholderData: keepPreviousData,
+  });
+}
+
+// ---- Hermes v1.0.0 Hooks ---------------------------------------------------
+
+export function useInbox(profile = 'default', limit = 50) {
+  const connected = useAuthStore((s) => Boolean(s.connection));
+  return useQuery({
+    queryKey: ['inbox', profile, limit],
+    queryFn: async () => {
+      try {
+        return await wsPool.listInbox(profile, limit);
+      } catch {
+        return { items: [], unread_count: 0 };
+      }
+    },
+    enabled: connected,
+    staleTime: 25_000,
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSessionWorktrees(sessionId: string | undefined, profile = 'default') {
+  const connected = useAuthStore((s) => Boolean(s.connection));
+  return useQuery({
+    queryKey: ['session-worktrees', sessionId, profile],
+    queryFn: async () => {
+      if (!sessionId) return [];
+      try {
+        const res = await wsPool.getSessionWorktrees(sessionId, profile);
+        return Array.isArray(res?.worktrees) ? res.worktrees : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: connected && Boolean(sessionId),
+    staleTime: 30_000,
+  });
+}
+
+export function useBotDeliveries(profile = 'default', enabled = true) {
+  const connected = useAuthStore((s) => Boolean(s.connection));
+  return useQuery({
+    queryKey: ['bot-deliveries', profile],
+    queryFn: async () => {
+      try {
+        const res = await wsPool.listBotDeliveries(profile);
+        return Array.isArray(res?.deliveries) ? res.deliveries : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: connected && enabled,
+    staleTime: 10_000,
+    refetchInterval: enabled ? 12_000 : false,
+  });
+}
+
+export function useMcpRuntimeStatus(profile = 'default') {
+  const connected = useAuthStore((s) => Boolean(s.connection));
+  return useQuery({
+    queryKey: ['mcp-runtime-status', profile],
+    queryFn: async () => {
+      try {
+        const res = await wsPool.getMcpRuntimeStatus(profile);
+        return Array.isArray(res?.servers) ? res.servers : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: connected,
+    staleTime: 30_000,
   });
 }

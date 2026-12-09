@@ -13,5 +13,5 @@
     "strict": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vite-plugin-hermes-proxy.ts"]
+  "include": ["vite.config.ts", "vite-plugin-hermes-proxy.ts", "vite-plugin-webview-compat.ts"]
 }

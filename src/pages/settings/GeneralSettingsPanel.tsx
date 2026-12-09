@@ -1,7 +1,8 @@
-import { Bell, LayoutList, MessageSquare, Moon, Palette, ShieldCheck, Sparkles, Sun } from 'lucide-react';
-import { useUiStore, type ThemePalette } from '@/stores/uiStore';
+import { Bell, LayoutList, MessageSquare, Moon, Palette, ShieldCheck, Smartphone, Sparkles, Sun } from 'lucide-react';
+import { useUiStore, type ThemePalette, type UiScale } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useGatewayStatus } from '@/hooks/useGatewayQueries';
+import { isNativeAndroid } from '@/lib/nativeBridge';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -27,13 +28,23 @@ export function GeneralSettingsPanel() {
   const setPalette = useUiStore((s) => s.setPalette);
   const chatLayout = useUiStore((s) => s.chatLayout);
   const setChatLayout = useUiStore((s) => s.setChatLayout);
+  const uiScale = useUiStore((s) => s.uiScale);
+  const setUiScale = useUiStore((s) => s.setUiScale);
   const motionLevel = useUiStore((s) => s.motionLevel);
   const setMotionLevel = useUiStore((s) => s.setMotionLevel);
   const approvalMode = useUiStore((s) => s.approvalMode);
+  const desktopNotifications = useUiStore((s) => s.desktopNotifications);
+  const setDesktopNotifications = useUiStore((s) => s.setDesktopNotifications);
   const connection = useAuthStore((s) => s.connection);
   const { data: status } = useGatewayStatus();
+  const nativeAndroid = isNativeAndroid();
 
   const requestNotifications = async () => {
+    if (nativeAndroid) {
+      setDesktopNotifications(!desktopNotifications);
+      toast.success(!desktopNotifications ? '已开启 Android 后台通知' : '已关闭 Android 后台通知');
+      return;
+    }
     if (!('Notification' in window)) {
       toast.error('当前浏览器不支持桌面通知');
       return;
@@ -147,6 +158,42 @@ export function GeneralSettingsPanel() {
           </div>
         </div>
       </GlassCard>
+
+      {/* Mobile Pixel Scale (Android) */}
+      {nativeAndroid && (
+        <GlassCard className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-[var(--text-muted)]" />
+            <div className="text-sm font-semibold">手机端显示缩放</div>
+          </div>
+          <div className="grid grid-cols-3 gap-2.5 max-w-lg">
+            {(
+              [
+                { id: 'compact', label: '紧凑', desc: '单屏显示更多内容' },
+                { id: 'auto', label: '自动适配（推荐）', desc: '按屏幕 DPI 自动缩放' },
+                { id: 'large', label: '舒适大字', desc: '更易读、更好点按' },
+              ] as Array<{ id: UiScale; label: string; desc: string }>
+            ).map((opt) => {
+              const active = uiScale === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setUiScale(opt.id)}
+                  className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[var(--text-primary)] bg-[var(--bg-active)]'
+                      : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{opt.label}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </GlassCard>
+      )}
 
       {/* Motion Level */}
       <GlassCard className="space-y-3">

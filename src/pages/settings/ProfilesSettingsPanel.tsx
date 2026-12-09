@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Palette, Plus, Save, Trash2 } from 'lucide-react';
+import { Download, Palette, Plus, Save, Trash2 } from 'lucide-react';
 import { useProfiles } from '@/hooks/useGatewayQueries';
 import { useUiStore } from '@/stores/uiStore';
-import { apiDel, apiGet, apiPut } from '@/lib/api';
+import { apiDel, apiGet, apiPostBlob, apiPut } from '@/lib/api';
 import { getProfileDisplayName } from '@/lib/profiles';
 import { queryClient } from '@/lib/queryClient';
 import { BotAvatar } from '@/components/ui/BotAvatar';
@@ -31,6 +31,27 @@ export function ProfilesSettingsPanel() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<ProfileItem | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const handleExportProfile = async (name: string) => {
+    setExporting(true);
+    try {
+      const { blob, filename } = await apiPostBlob(`/api/profiles/${encodeURIComponent(name)}/export/download`, {});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || `hermes-profile-${name}.tar.gz`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`已导出档案备份：${a.download}`);
+    } catch (err) {
+      toast.error(`导出失败：${(err as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const targetName = profiles.some((p) => p.name === selected) ? selected : profiles[0]?.name || 'default';
   const targetObj = profiles.find((p) => p.name === targetName);
@@ -133,10 +154,19 @@ export function ProfilesSettingsPanel() {
                   <div className="text-[11px] text-[var(--text-muted)]">SOUL.md 人设与系统提示词</div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  loading={exporting}
+                  onClick={() => void handleExportProfile(targetName)}
+                  title="Hermes 1.0.0 一键打包导出该智能体的配置、记忆与技能档案 (.tar.gz)"
+                >
+                  <Download className="w-3 h-3" /> 导出备份
+                </Button>
                 {targetObj && (
                   <Button variant="secondary" size="xs" onClick={() => setEditingProfile(targetObj)}>
-                    <Palette className="w-3 h-3" /> 编辑外观与职责
+                    <Palette className="w-3 h-3" /> 外观与职责
                   </Button>
                 )}
                 {targetName !== activeProfile && (

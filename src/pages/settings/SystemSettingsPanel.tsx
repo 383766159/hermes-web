@@ -161,7 +161,7 @@ export function SystemSettingsPanel() {
             <span>运行诊断与网关控制</span>
           </div>
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <span>版本 v{status?.version || '0.23.4'}</span>
+            <span>版本 v{status?.version || '1.0.0'}</span>
             <span>· 运行时长 {formatUptime(stats?.uptime_seconds)}</span>
           </div>
         </div>
@@ -183,6 +183,20 @@ export function SystemSettingsPanel() {
           )}
           <Button variant="secondary" size="sm" loading={checkingUpdate} onClick={() => void checkUpdate()}>
             检查版本更新
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={async () => {
+              try {
+                await apiPost('/api/hermes/update/cancel', {});
+                toast.success('已取消等待中的优雅重启/更新');
+              } catch (err) {
+                toast.error((err as Error).message);
+              }
+            }}
+          >
+            取消等待更新
           </Button>
           <Button variant="danger" size="sm" onClick={() => void restartGateway()}>
             <RotateCw className="w-3.5 h-3.5" /> 重启网关

@@ -3,10 +3,18 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 import { hermesProxyPlugin } from './vite-plugin-hermes-proxy';
+import { webviewCompatPlugin } from './vite-plugin-webview-compat';
+
+const isWebViewCompat = process.env.VITE_WEBVIEW_COMPAT === '1';
 
 export default defineConfig(({ command }) => ({
   base: process.env.VITE_BASE_PATH || (command === 'build' ? '/new/' : '/'),
-  plugins: [react(), tailwindcss(), hermesProxyPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    hermesProxyPlugin(),
+    ...(isWebViewCompat ? [webviewCompatPlugin()] : []),
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -31,7 +39,7 @@ export default defineConfig(({ command }) => ({
     strictPort: false,
   },
   build: {
-    target: 'es2022',
+    target: isWebViewCompat ? 'chrome90' : 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 700,
     rollupOptions: {

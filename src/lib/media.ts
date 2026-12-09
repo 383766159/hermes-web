@@ -1,4 +1,5 @@
 import { apiGet, apiGetBlob, isSameOrigin, trimSlash } from '@/lib/api';
+import { isNativeAndroid, saveBlobToNativeAndroid, saveDataUrlToNativeAndroid } from '@/lib/nativeBridge';
 import { useAuthStore } from '@/stores/authStore';
 import { toast } from 'sonner';
 
@@ -173,7 +174,15 @@ export async function downloadServerFile(
   const clean = normalizeLocalPath(filePath);
   const filename = scope?.filename || getFileName(clean, 'download');
   try {
-    const { blob } = await apiGetBlob(buildFsApiPath('/api/fs/download', clean, scope));
+    const { blob, contentType } = await apiGetBlob(buildFsApiPath('/api/fs/download', clean, scope));
+    if (isNativeAndroid()) {
+      const saved = await saveBlobToNativeAndroid(blob, filename, contentType);
+      if (saved.ok) {
+        toast.success(`已保存至下载目录：${saved.path || filename}`);
+        return;
+      }
+      throw new Error(saved.error || '写入文件失败');
+    }
     const objectUrl = URL.createObjectURL(blob);
     triggerAnchorDownload(objectUrl, filename);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
@@ -206,6 +215,15 @@ export async function downloadDataOrUrl(
               ? 'svg'
               : 'bin';
     const filename = opts?.filename || `image-${Date.now().toString(36)}.${ext}`;
+    if (isNativeAndroid()) {
+      const saved = saveDataUrlToNativeAndroid(src, filename, mime);
+      if (saved.ok) {
+        toast.success(`已保存至下载目录：${saved.path || filename}`);
+      } else {
+        toast.error(`保存失败：${saved.error || '未知错误'}`);
+      }
+      return;
+    }
     triggerAnchorDownload(src, filename);
     toast.success(`开始下载 ${filename}`);
     return;
@@ -213,6 +231,21 @@ export async function downloadDataOrUrl(
 
   if (src.startsWith('blob:')) {
     const filename = opts?.filename || `download-${Date.now().toString(36)}`;
+    if (isNativeAndroid()) {
+      try {
+        const res = await fetch(src);
+        const blob = await res.blob();
+        const saved = await saveBlobToNativeAndroid(blob, filename, blob.type);
+        if (saved.ok) {
+          toast.success(`已保存至下载目录：${saved.path || filename}`);
+          return;
+        }
+        throw new Error(saved.error || '保存失败');
+      } catch (err) {
+        toast.error(`保存失败：${(err as Error).message}`);
+        return;
+      }
+    }
     triggerAnchorDownload(src, filename);
     toast.success(`开始下载 ${filename}`);
     return;
@@ -229,6 +262,13 @@ export async function downloadDataOrUrl(
     const res = await fetch(src, { mode: 'cors' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
+    if (isNativeAndroid()) {
+      const saved = await saveBlobToNativeAndroid(blob, filename, blob.type);
+      if (saved.ok) {
+        toast.success(`已保存至下载目录：${saved.path || filename}`);
+        return;
+      }
+    }
     const objectUrl = URL.createObjectURL(blob);
     triggerAnchorDownload(objectUrl, filename);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);

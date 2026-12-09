@@ -13,6 +13,15 @@ import { uuid } from '@/lib/format';
 import { useUiStore } from '@/stores/uiStore';
 import { toast } from 'sonner';
 
+export interface PluginCardItem {
+  id: string;
+  pluginId: string;
+  cardId: string;
+  text: string;
+  directive?: Record<string, any> | null;
+  receivedAt: number;
+}
+
 export interface SessionContextUsage {
   inputTokens: number;
   outputTokens: number;
@@ -23,6 +32,8 @@ export interface SessionContextUsage {
   contextEstimated?: boolean;
   compressions?: number;
   cacheHitPct?: number;
+  /** Hermes 1.0.0 Prompt Cache warm deadline (epoch seconds; <= now means cold) */
+  cacheWarmUntil?: number | null;
 }
 
 /**
@@ -72,8 +83,19 @@ export function extractSessionUsagePatch(raw: Record<string, any> | null | undef
   const compressions = raw.compression_count ?? nested?.compressions;
   if (typeof compressions === 'number' && compressions >= 0) patch.compressions = compressions;
 
-  const hitPct = nested?.cache_hit_pct;
+  const hitPct = nested?.cache_hit_pct ?? raw.cache_hit_pct;
   if (typeof hitPct === 'number' && hitPct >= 0) patch.cacheHitPct = hitPct;
+
+  const warmUntil =
+    raw.prompt_cache_warm_until ??
+    raw.cache_warm_until ??
+    nested?.prompt_cache_warm_until ??
+    nested?.cache_warm_until ??
+    raw.prompt_cache?.guaranteed_until ??
+    raw.prompt_cache?.estimated_until;
+  if (typeof warmUntil === 'number' && Number.isFinite(warmUntil)) {
+    patch.cacheWarmUntil = warmUntil;
+  }
 
   return patch;
 }
@@ -90,6 +112,8 @@ interface ChatRealtimeState {
   sessionUsage: Record<string, SessionContextUsage>;
   /** Sub-agent activity logs per session */
   subagents: Record<string, Array<{ id: string; name: string; status: string; detail?: string; updatedAt: number }>>;
+  /** Hermes 1.0.0 plugin cards pushed into sessions */
+  pluginCards: Record<string, PluginCardItem[]>;
   /** Profiles that completed a reply in the background while user was viewing another Bot/view */
   unreadProfiles: Record<string, boolean>;
 
@@ -100,6 +124,7 @@ interface ChatRealtimeState {
   setSessionUsage: (sessionId: string, usage: Partial<SessionContextUsage>) => void;
   resolveApproval: (requestId: string, choice: 'once' | 'session' | 'always' | 'deny', profile?: string) => Promise<void>;
   dismissLiveTurn: (sessionId: string) => void;
+  dismissPluginCard: (sessionId: string, cardId: string) => void;
   markProfileUnread: (profile: string) => void;
   clearProfileUnread: (profile: string) => void;
 }
@@ -288,7 +313,20 @@ export const useChatStore = create<ChatRealtimeState>((set, get) => ({
   approvals: [],
   sessionUsage: {},
   subagents: {},
+  pluginCards: {},
   unreadProfiles: {},
+
+  dismissPluginCard: (sessionId, cardId) =>
+    set((s) => {
+      const list = s.pluginCards[sessionId];
+      if (!list) return s;
+      return {
+        pluginCards: {
+          ...s.pluginCards,
+          [sessionId]: list.filter((c) => c.id !== cardId && c.cardId !== cardId),
+        },
+      };
+    }),
 
   markProfileUnread: (profile) =>
     set((s) => ({ unreadProfiles: { ...s.unreadProfiles, [profile || 'default']: true } })),
@@ -1011,6 +1049,35 @@ wsPool.onEvent((evt: GatewayEvent) => {
       break;
     }
 
+    case 'plugin.card': {
+      if (!sid) break;
+      const pluginId = String(payload.plugin_id ?? 'plugin');
+      const cardId = String(payload.card_id ?? uuid());
+      const text = String(payload.text ?? '').trim();
+      if (!text) break;
+      useChatStore.setState((s) => {
+        const list = s.pluginCards[sid] ?? [];
+        if (list.some((c) => c.cardId === cardId)) return s;
+        return {
+          pluginCards: {
+            ...s.pluginCards,
+            [sid]: [
+              ...list.slice(-11),
+              {
+                id: `${pluginId}:${cardId}`,
+                pluginId,
+                cardId,
+                text,
+                directive: payload.directive && typeof payload.directive === 'object' ? payload.directive : null,
+                receivedAt: Date.now(),
+              },
+            ],
+          },
+        };
+      });
+      break;
+    }
+
     case 'sessions.changed':
     case 'session.title':
     case 'session.info': {
@@ -1034,6 +1101,7 @@ wsPool.onEvent((evt: GatewayEvent) => {
       if (evt.type !== 'session.info' || nextTitle) {
         void queryClient.invalidateQueries({ queryKey: ['sessions'] });
         void queryClient.invalidateQueries({ queryKey: ['latest-session'] });
+        void queryClient.invalidateQueries({ queryKey: ['inbox'] });
       }
       break;
     }
@@ -1053,6 +1121,7 @@ wsPool.onEvent((evt: GatewayEvent) => {
     }
     case 'cron.changed':
       void queryClient.invalidateQueries({ queryKey: ['cron-jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['inbox'] });
       break;
     case 'skills.changed':
       void queryClient.invalidateQueries({ queryKey: ['skills'] });

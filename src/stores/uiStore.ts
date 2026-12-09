@@ -1,14 +1,24 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { MotionLevel } from '@/lib/motion';
+import { isNativeAndroid, syncNativeSystemBars } from '@/lib/nativeBridge';
 
 export type ThemeMode = 'light' | 'dark';
 export type ThemePalette = 'default' | 'paper' | 'mono' | 'moonlight';
 export type ChatLayout = 'editorial' | 'bubble';
+export type UiScale = 'auto' | 'compact' | 'large';
 export type SidebarTab = 'agents' | 'groups' | 'sessions';
 export type ApprovalMode = 'smart' | 'manual' | 'off';
 export type SettingsScope = 'single' | 'all';
-export type ChatInspectorTab = 'overview' | 'workspace' | 'artifacts' | 'info' | 'files' | 'changes' | 'timeline';
+export type ChatInspectorTab = 'overview' | 'workspace' | 'artifacts' | 'preview' | 'info' | 'files' | 'changes' | 'timeline';
+
+export interface SplitPreviewTarget {
+  kind: 'file' | 'html' | 'diff' | 'markdown' | 'image';
+  title: string;
+  subtitle?: string;
+  content: string;
+  path?: string;
+}
 export type SettingsSectionId =
   | 'overview'
   | 'model-main'
@@ -47,6 +57,7 @@ interface UiState {
   theme: ThemeMode;
   palette: ThemePalette;
   chatLayout: ChatLayout;
+  uiScale: UiScale;
   motionLevel: MotionLevel;
   sidebarOpen: boolean;
   leftSidebarWidth: number;
@@ -66,12 +77,14 @@ interface UiState {
   rightPanelOpen: boolean;
   rightPanelTab: ChatInspectorTab;
   rightPanelWidth: number;
+  splitPreview: SplitPreviewTarget | null;
   desktopNotifications: boolean;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setPalette: (palette: ThemePalette) => void;
   setChatLayout: (layout: ChatLayout) => void;
+  setUiScale: (scale: UiScale) => void;
   setMotionLevel: (level: MotionLevel) => void;
   setSidebarOpen: (v: boolean) => void;
   toggleSidebar: () => void;
@@ -96,6 +109,8 @@ interface UiState {
   setRightPanelOpen: (v: boolean) => void;
   setRightPanelTab: (t: ChatInspectorTab) => void;
   setRightPanelWidth: (w: number) => void;
+  openSplitPreview: (target: SplitPreviewTarget) => void;
+  closeSplitPreview: () => void;
   setDesktopNotifications: (v: boolean) => void;
 }
 
@@ -104,6 +119,7 @@ function applyDomTheme(theme: ThemeMode) {
   document.documentElement.classList.toggle('dark', theme === 'dark');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#121214' : '#ffffff');
+  requestAnimationFrame(() => syncNativeSystemBars(theme === 'dark'));
 }
 
 function applyDomMotion(level: MotionLevel) {
@@ -113,8 +129,19 @@ function applyDomMotion(level: MotionLevel) {
 
 function applyDomPalette(palette: ThemePalette) {
   if (typeof document === 'undefined') return;
-  if (palette === 'default') delete document.documentElement.dataset.palette;
-  else document.documentElement.dataset.palette = palette;
+  const safe: ThemePalette =
+    palette === 'paper' || palette === 'mono' || palette === 'moonlight' ? palette : 'default';
+  if (safe === 'default') delete document.documentElement.dataset.palette;
+  else document.documentElement.dataset.palette = safe;
+  requestAnimationFrame(() =>
+    syncNativeSystemBars(document.documentElement.classList.contains('dark')),
+  );
+}
+
+function applyDomUiScale(scale: UiScale) {
+  if (typeof document === 'undefined') return;
+  if (scale === 'auto') delete document.documentElement.dataset.uiScale;
+  else document.documentElement.dataset.uiScale = scale;
 }
 
 export const useUiStore = create<UiState>()(
@@ -123,7 +150,8 @@ export const useUiStore = create<UiState>()(
       theme: 'light',
       palette: 'default',
       chatLayout: 'editorial',
-      motionLevel: 'lively',
+      uiScale: 'auto',
+      motionLevel: isNativeAndroid() ? 'normal' : 'lively',
       sidebarOpen: true,
       leftSidebarWidth: 264,
       leftSidebarRail: false,
@@ -139,9 +167,10 @@ export const useUiStore = create<UiState>()(
       settingsOpen: false,
       settingsSection: 'overview',
       settingsScope: 'single',
-      rightPanelOpen: true,
+      rightPanelOpen: typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
       rightPanelTab: 'overview',
       rightPanelWidth: 316,
+      splitPreview: null,
       desktopNotifications: false,
 
       setTheme: (theme) => {
@@ -158,6 +187,10 @@ export const useUiStore = create<UiState>()(
         set({ palette });
       },
       setChatLayout: (chatLayout) => set({ chatLayout }),
+      setUiScale: (uiScale) => {
+        applyDomUiScale(uiScale);
+        set({ uiScale });
+      },
       setMotionLevel: (motionLevel) => {
         applyDomMotion(motionLevel);
         set({ motionLevel });
@@ -201,7 +234,19 @@ export const useUiStore = create<UiState>()(
       setSettingsScope: (settingsScope) => set({ settingsScope }),
       setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
       setRightPanelTab: (rightPanelTab) => set({ rightPanelTab }),
-      setRightPanelWidth: (w) => set({ rightPanelWidth: Math.round(Math.max(280, Math.min(480, w))) }),
+      setRightPanelWidth: (w) => set({ rightPanelWidth: Math.round(Math.max(280, Math.min(580, w))) }),
+      openSplitPreview: (target) =>
+        set((s) => ({
+          splitPreview: target,
+          rightPanelOpen: true,
+          rightPanelTab: 'preview',
+          rightPanelWidth: Math.max(s.rightPanelWidth, 420),
+        })),
+      closeSplitPreview: () =>
+        set((s) => ({
+          splitPreview: null,
+          rightPanelTab: s.rightPanelTab === 'preview' ? 'overview' : s.rightPanelTab,
+        })),
       setDesktopNotifications: (desktopNotifications) => set({ desktopNotifications }),
     }),
     {
@@ -210,6 +255,7 @@ export const useUiStore = create<UiState>()(
         theme: s.theme,
         palette: s.palette,
         chatLayout: s.chatLayout,
+        uiScale: s.uiScale,
         motionLevel: s.motionLevel,
         leftSidebarWidth: s.leftSidebarWidth,
         leftSidebarRail: s.leftSidebarRail,
@@ -217,7 +263,7 @@ export const useUiStore = create<UiState>()(
         approvalMode: s.approvalMode,
         activeProfile: s.activeProfile,
         rightPanelOpen: s.rightPanelOpen,
-        rightPanelTab: s.rightPanelTab,
+        rightPanelTab: s.rightPanelTab === 'preview' ? 'overview' : s.rightPanelTab,
         rightPanelWidth: s.rightPanelWidth,
         desktopNotifications: s.desktopNotifications,
       }),
@@ -225,7 +271,11 @@ export const useUiStore = create<UiState>()(
         if (state) {
           applyDomTheme(state.theme);
           applyDomPalette(state.palette ?? 'default');
-          applyDomMotion(state.motionLevel ?? 'lively');
+          applyDomUiScale(state.uiScale ?? 'auto');
+          applyDomMotion(state.motionLevel ?? (isNativeAndroid() ? 'normal' : 'lively'));
+          if (typeof window !== 'undefined' && window.innerWidth < 1280 && state.rightPanelOpen) {
+            state.setRightPanelOpen(false);
+          }
         } else {
           applyDomMotion('lively');
         }

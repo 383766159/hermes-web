@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hermes_bg_light">#FFFFFF</color>
+    <color name="hermes_bg_dark">#121214</color>
+    <color name="hermes_icon_bg">#141929</color>
+</resources>

@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   RefreshCw,
+  ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -26,6 +27,7 @@ interface GatewayStatusPopoverProps {
   platformsConnected: number;
   platformsConfigured: number;
   desktopNotifications: boolean;
+  persistentAuth?: boolean;
   onToggleNotifications: () => void;
   onReconnect: () => void;
   onOpenSystem: () => void;
@@ -43,6 +45,7 @@ export function GatewayStatusPopover({
   platformsConnected,
   platformsConfigured,
   desktopNotifications,
+  persistentAuth = false,
   onToggleNotifications,
   onReconnect,
   onOpenSystem,
@@ -138,6 +141,14 @@ export function GatewayStatusPopover({
               >
                 {copiedUrl ? <Check className="w-3.5 h-3.5 text-[var(--ok)]" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
+            </div>
+          )}
+
+          {/* Persistent Android Auto-Renew Pill */}
+          {persistentAuth && (
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--ok)]/25 bg-[var(--ok-soft)] px-2.5 py-1.5 text-[11px] text-[var(--ok)]">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-medium">持久在线 · Keystore 自动无感续期</span>
             </div>
           )}
 

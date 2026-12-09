@@ -3,14 +3,16 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
+import { syncNativeSystemBars } from '@/lib/nativeBridge';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginPage } from '@/pages/LoginPage';
+import { ChatPage } from '@/pages/ChatPage';
 import { HermesLogo } from '@/components/ui/HermesLogo';
 import { Skeleton } from '@/components/ui/EmptyState';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 
-const ChatPage = lazy(() => import('@/pages/ChatPage').then((m) => ({ default: m.ChatPage })));
 const GroupChatsPage = lazy(() => import('@/pages/GroupChatsPage').then((m) => ({ default: m.GroupChatsPage })));
+const InboxPage = lazy(() => import('@/pages/InboxPage').then((m) => ({ default: m.InboxPage })));
 const SessionsPage = lazy(() => import('@/pages/SessionsPage').then((m) => ({ default: m.SessionsPage })));
 
 // Tools Hub ("更多")
@@ -48,12 +50,14 @@ export function App() {
   const probing = useAuthStore((s) => s.probing);
   const initProbe = useAuthStore((s) => s.initProbe);
   const theme = useUiStore((s) => s.theme);
+  const palette = useUiStore((s) => s.palette);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#121214' : '#ffffff');
-  }, [theme]);
+    requestAnimationFrame(() => syncNativeSystemBars(theme === 'dark'));
+  }, [theme, palette]);
 
   useEffect(() => {
     void initProbe();
@@ -63,7 +67,7 @@ export function App() {
 
   if (probing) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[var(--bg-canvas)]">
+      <div className="flex h-[100dvh] w-full items-center justify-center bg-[var(--bg-canvas)] safe-area-y">
         <div className="flex flex-col items-center gap-3">
           <HermesLogo size={44} className="shadow-sm rounded-[12px]" />
           <span className="font-serif-brand text-xl font-bold">Hermes</span>
@@ -76,7 +80,7 @@ export function App() {
   return (
     <>
       <Toaster
-        position="top-center"
+        position="bottom-right"
         theme={theme}
         toastOptions={{
           style: {
@@ -99,6 +103,7 @@ export function App() {
                   <Route path="chat/:sessionId" element={<ChatPage />} />
                   <Route path="groups" element={<GroupChatsPage />} />
                   <Route path="groups/:roomId" element={<GroupChatsPage />} />
+                  <Route path="inbox" element={<InboxPage />} />
 
                   {/* More / Workspace Tools */}
                   <Route path="tools" element={<ToolsShell />}>

@@ -822,10 +822,10 @@ export function GroupComposer({
             onPaste={onPaste}
             placeholder={
               isRunning
-                ? '群聊讨论进行中：Enter 排队，⌘/Ctrl+Enter 立即打断…'
-                : '在群聊中发言，输入 @ 提及成员或 @everyone，支持直接粘贴图片与文件…'
+                ? '讨论进行中：输入可排队或打断…'
+                : '在群聊中发言，输入 @ 提及成员…'
             }
-            className="block flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none max-h-[180px]"
+            className="block flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none max-h-[180px] [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
           />
 
           {isRunning ? (

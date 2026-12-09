@@ -18,6 +18,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { apiGet } from '@/lib/api';
 import {
   ARCHIVE_EXT_RE,
   DOC_EXT_RE,
@@ -582,7 +583,93 @@ export function InlineMediaCard({
   );
 }
 
-/** Inline link that intercepts local server paths for 1-click download, and adds quick download for downloadable URLs. */
+const GITHUB_PR_RE = /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+const LINEAR_ISSUE_RE = /^https?:\/\/linear\.app\/([A-Za-z0-9_.-]+)\/issue\/([A-Z][A-Z0-9]*-\d+)(?:[/?#].*)?$/i;
+
+interface LinkStatusMeta {
+  shortLabel: string;
+  title?: string;
+  state?: string;
+  tone: 'ok' | 'merged' | 'err' | 'neutral';
+}
+const linkStatusCache = new Map<string, LinkStatusMeta | null>();
+
+function useLiveExternalLinkChip(href?: string, profile?: string): LinkStatusMeta | null {
+  const [meta, setMeta] = useState<LinkStatusMeta | null>(() => (href ? linkStatusCache.get(href) ?? null : null));
+
+  useEffect(() => {
+    if (!href) return undefined;
+    if (linkStatusCache.has(href)) {
+      setMeta(linkStatusCache.get(href) ?? null);
+      return undefined;
+    }
+    const prMatch = href.match(GITHUB_PR_RE);
+    const linMatch = !prMatch ? href.match(LINEAR_ISSUE_RE) : null;
+    if (!prMatch && !linMatch) return undefined;
+
+    let cancelled = false;
+    const run = async () => {
+      try {
+        if (prMatch) {
+          const [, owner, repo, num] = prMatch;
+          const qs = new URLSearchParams({ owner, repo, number: num });
+          if (profile && profile !== 'default') qs.set('profile', profile);
+          const data = await apiGet<Record<string, any>>(`/api/git/github-pr?${qs.toString()}`);
+          const rawState = String(data?.state || (data?.merged ? 'merged' : 'open')).toLowerCase();
+          const tone: LinkStatusMeta['tone'] =
+            data?.merged || rawState === 'merged'
+              ? 'merged'
+              : rawState === 'open'
+                ? 'ok'
+                : rawState === 'closed'
+                  ? 'err'
+                  : 'neutral';
+          const out: LinkStatusMeta = {
+            shortLabel: `PR #${num}`,
+            title: typeof data?.title === 'string' ? data.title : undefined,
+            state: data?.merged ? 'Merged' : rawState === 'open' ? 'Open' : rawState === 'closed' ? 'Closed' : rawState,
+            tone,
+          };
+          linkStatusCache.set(href, out);
+          if (!cancelled) setMeta(out);
+        } else if (linMatch) {
+          const [, workspace, identifier] = linMatch;
+          const qs = new URLSearchParams({ workspace, identifier });
+          if (profile && profile !== 'default') qs.set('profile', profile);
+          const data = await apiGet<Record<string, any>>(`/api/linear/issue?${qs.toString()}`);
+          const stateName = String(data?.state?.name ?? data?.state ?? '');
+          const stateType = String(data?.state?.type ?? '').toLowerCase();
+          const tone: LinkStatusMeta['tone'] =
+            stateType === 'completed'
+              ? 'merged'
+              : stateType === 'canceled'
+                ? 'err'
+                : stateType === 'started'
+                  ? 'ok'
+                  : 'neutral';
+          const out: LinkStatusMeta = {
+            shortLabel: identifier.toUpperCase(),
+            title: typeof data?.title === 'string' ? data.title : undefined,
+            state: stateName || undefined,
+            tone,
+          };
+          linkStatusCache.set(href, out);
+          if (!cancelled) setMeta(out);
+        }
+      } catch {
+        linkStatusCache.set(href, null);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [href, profile]);
+
+  return meta;
+}
+
+/** Inline link that intercepts local server paths for 1-click download, enriches GitHub PR / Linear links (Hermes 1.0.0), and adds quick download for downloadable URLs. */
 export function SmartMarkdownLink({
   href,
   children,
@@ -596,6 +683,7 @@ export function SmartMarkdownLink({
   downloadableUrl?: boolean;
 }) {
   const [downloading, setDownloading] = useState(false);
+  const liveChip = useLiveExternalLinkChip(href, profile);
 
   if (href && isLocalServerPath(href)) {
     const clean = normalizeLocalPath(href);
@@ -619,6 +707,33 @@ export function SmartMarkdownLink({
         {downloading ? <Loader2 className="w-3 h-3 animate-spin shrink-0" /> : <Download className="w-3 h-3 shrink-0" />}
         <span>{children}</span>
       </button>
+    );
+  }
+
+  if (href && liveChip) {
+    const dotCls =
+      liveChip.tone === 'merged'
+        ? 'bg-violet-500'
+        : liveChip.tone === 'ok'
+          ? 'bg-emerald-500'
+          : liveChip.tone === 'err'
+            ? 'bg-rose-500'
+            : 'bg-[var(--text-muted)]';
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={liveChip.title ? `${liveChip.shortLabel}${liveChip.state ? ` (${liveChip.state})` : ''} · ${liveChip.title}` : href}
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[0.86em] font-medium text-[var(--text-primary)] no-underline hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] transition-colors align-baseline mx-0.5"
+        {...rest}
+      >
+        <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', dotCls)} />
+        <span className="font-mono-code text-[0.92em] font-semibold">{liveChip.shortLabel}</span>
+        {liveChip.state && (
+          <span className="text-[0.85em] text-[var(--text-muted)]">{liveChip.state}</span>
+        )}
+      </a>
     );
   }
 

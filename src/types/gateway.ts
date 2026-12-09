@@ -4,11 +4,13 @@
 
 export interface Connection {
   baseUrl: string;
-  /** Cookie jar used ONLY during cross-origin local dev proxy; empty in same-origin prod */
+  /** Cookie jar used ONLY during cross-origin local dev / Android native proxy; empty in same-origin prod */
   jar: string;
   /** Optional session token for local loopback `hermes serve` */
   token?: string;
   username?: string;
+  /** True when Android Keystore encrypted auto-relogin is active */
+  persistent?: boolean;
 }
 
 export interface GatewayStatus {

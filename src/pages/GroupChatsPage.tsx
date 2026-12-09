@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorBanner, Skeleton } from '@/components/ui/EmptyState';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { ZoomableImage } from '@/components/ui/MediaElements';
+import { isNativeAndroid, saveDataUrlToNativeAndroid } from '@/lib/nativeBridge';
 import { cn } from '@/lib/cn';
 import { toast } from 'sonner';
 
@@ -86,6 +87,14 @@ function GroupAttachmentCard({
         if (!res?.data_base64) throw new Error('附件内容为空');
         url = `data:${res.mime || att.mime || 'application/octet-stream'};base64,${res.data_base64}`;
         groupAttachmentDataUrlCache.set(cacheKey, url);
+      }
+      if (isNativeAndroid()) {
+        const saved = saveDataUrlToNativeAndroid(url, att.name || 'attachment', att.mime || 'application/octet-stream');
+        if (saved.ok) {
+          toast.success(`已保存至下载目录：${saved.path || att.name}`);
+          return;
+        }
+        throw new Error(saved.error || '保存失败');
       }
       const a = document.createElement('a');
       a.href = url;
@@ -514,23 +523,28 @@ export function GroupChatsPage() {
       {/* Main Group Stream */}
       <div className="relative flex min-w-0 flex-1 flex-col">
         {/* Floating Frosted Glass Header Pill + Live Group Island (unified with ChatPage!) */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center px-4 pt-2.5">
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-20 flex-col items-center px-3 sm:px-4 pt-2.5',
+            isRunning ? 'flex' : 'hidden lg:flex',
+          )}
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-16 -z-10"
             style={{
               background:
-                'linear-gradient(to bottom, var(--bg-canvas) 22%, color-mix(in srgb, var(--bg-canvas) 0%, transparent) 100%)',
+                'linear-gradient(to bottom, var(--bg-canvas) 22%, transparent 100%)',
             }}
           />
 
           <div
             data-chat-header-island=""
             className={cn(
-              'pointer-events-auto relative flex flex-col items-center transition-all duration-300',
+              'pointer-events-auto relative flex flex-col items-center max-w-full transition-all duration-200',
               isRunning
-                ? 'hb-island-shell w-[min(380px,calc(100vw-32px))] rounded-[22px] overflow-hidden'
-                : 'max-w-[min(420px,calc(100%-32px))]',
+                ? 'hb-island-shell w-[min(380px,calc(100vw-24px))] rounded-[22px] overflow-hidden'
+                : 'max-w-[min(420px,calc(100%-24px))]',
             )}
           >
             <button
@@ -539,7 +553,7 @@ export function GroupChatsPage() {
               aria-expanded={rightPanelOpen}
               title={rightPanelOpen ? '收起群聊工作台' : '展开群聊工作台'}
               className={cn(
-                'hb-pill-trigger group flex h-10 items-center gap-2 pl-2 pr-3 transition-transform active:scale-[0.97] cursor-pointer',
+                'hb-pill-trigger group flex h-10 max-w-full min-w-0 items-center gap-2 pl-2 pr-3 transition-transform active:scale-[0.97] cursor-pointer',
                 isRunning
                   ? 'w-full justify-between px-3'
                   : 'hb-glass-pill rounded-full hover:bg-[var(--bg-surface)]',
@@ -590,8 +604,8 @@ export function GroupChatsPage() {
             data-chat-scroll=""
             {...scrollHandlers}
             className={cn(
-              'h-full overflow-y-auto px-4 sm:px-10 pb-6 transition-[padding-top] duration-300',
-              isRunning ? 'pt-24' : 'pt-16',
+              'h-full overflow-y-auto px-3.5 sm:px-10 pb-6 transition-[padding-top] duration-200',
+              isRunning ? 'pt-24' : 'pt-3 lg:pt-16',
             )}
           >
             <div ref={contentRef}>
@@ -734,7 +748,7 @@ export function GroupChatsPage() {
         </div>
 
         {/* Unified Floating Frosted Glass Composer (1:1 aligned with Bot ChatComposer!) */}
-        <div className="relative z-30 px-4 sm:px-6 pb-4 pt-2 shrink-0">
+        <div className="relative z-30 px-3 sm:px-6 pb-3 sm:pb-4 pt-2 shrink-0 safe-area-bottom">
           <div className="max-w-3xl mx-auto">
             <GroupComposer
               queueKey={groupQueueKey}
@@ -790,6 +804,64 @@ export function GroupChatsPage() {
               onSelectRoom={(id) => navigate(`/groups/${encodeURIComponent(id)}`)}
               onResizingChange={setInspectorDragging}
             />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile / Tablet Slide-Over Group Inspector (< xl) */}
+      <AnimatePresence>
+        {rightPanelOpen && (
+          <motion.div
+            key="group-inspector-mobile-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setRightPanelOpen(false);
+            }}
+            className="fixed inset-0 z-40 flex justify-end bg-black/40 xl:hidden"
+          >
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="h-full w-[86vw] max-w-[360px] bg-[var(--bg-sidebar)] shadow-2xl overflow-hidden safe-area-y"
+            >
+              <GroupInspector
+                mobileSheet
+                roomId={activeId}
+                roomTitle={roomTitle}
+                roomNotice={roomNotice}
+                roomCwd={roomCwd}
+                driverPhase={driverPhase}
+                isRunning={isRunning}
+                turnNum={turnNum}
+                members={members}
+                rooms={rooms}
+                visibleEvents={visibleEvents}
+                topicAnchors={topicAnchors}
+                isRefreshing={stateFetching || logFetching}
+                onRefresh={() => {
+                  void refetchLog();
+                  void refetchState();
+                }}
+                onStop={() => void handleStopGroup()}
+                onMentionMember={(handle) => {
+                  handleMentionMember(handle);
+                  setRightPanelOpen(false);
+                }}
+                onOpenBotChat={(profName) => {
+                  setRightPanelOpen(false);
+                  void handleOpenBotChat(profName);
+                }}
+                onSelectRoom={(id) => {
+                  navigate(`/groups/${encodeURIComponent(id)}`);
+                  setRightPanelOpen(false);
+                }}
+              />
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,5 +1,6 @@
 import type { Connection, GroupRoomMessage, GroupRoomSummary, SessionSnapshot, SlashCommandItem } from '@/types/gateway';
-import { apiDel, apiGet, apiPatch, apiPost, isSameOrigin, trimSlash, withProfile } from './api';
+import { apiDel, apiGet, apiPatch, apiPost, isSameOrigin, requestNativeReauth, trimSlash, withProfile } from './api';
+import { isNativeAndroid } from './nativeBridge';
 import { uuid } from './format';
 
 export type WsState = 'idle' | 'connecting' | 'open' | 'closed' | 'error';
@@ -110,7 +111,21 @@ export class ProfileGatewaySocket {
           : `${scheme}//${window.location.host}/__gw/ws?base=${encodeURIComponent(trimSlash(conn.baseUrl))}&token=${encodeURIComponent(conn.token)}${profParam}`;
         ws = new WebSocket(url);
       } else {
-        const ticketRes = await apiPost<{ ticket?: string }>('/api/auth/ws-ticket', {});
+        let ticketRes: { ticket?: string } | undefined;
+        try {
+          ticketRes = await apiPost<{ ticket?: string }>('/api/auth/ws-ticket', {});
+        } catch (ticketErr: any) {
+          if (isNativeAndroid() && (ticketErr?.status === 401 || ticketErr?.status === 403)) {
+            const refreshed = await requestNativeReauth();
+            if (refreshed) {
+              ticketRes = await apiPost<{ ticket?: string }>('/api/auth/ws-ticket', {});
+            } else {
+              throw ticketErr;
+            }
+          } else {
+            throw ticketErr;
+          }
+        }
         const ticket = ticketRes?.ticket;
         if (!ticket) {
           this.setState('error');
@@ -210,12 +225,40 @@ export class ProfileGatewaySocket {
   }
 
   private scheduleReconnect() {
-    if (this.closedByUser || this.retry >= 6) return;
-    const delay = Math.min(16_000, 600 * 2 ** this.retry++);
+    if (this.closedByUser) return;
+    // On mobile/Android networks, never permanently give up reconnecting — cap backoff at 15s
+    if (!isNativeAndroid() && this.retry >= 8) return;
+    const delay = Math.min(15_000, 600 * 2 ** Math.min(this.retry++, 5));
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect();
     }, delay);
+  }
+
+  /** Called when the app returns to foreground or network comes back online. */
+  wake() {
+    if (this.closedByUser) return;
+    this.retry = 0;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      // Lightweight heartbeat to verify socket is truly alive after mobile doze/sleep
+      void this.call('gateway.ping', {}, 6_000).catch(() => {
+        try {
+          this.ws?.close();
+        } catch {
+          // ignore
+        }
+        this.ws = null;
+        void this.connect();
+      });
+      return;
+    }
+    if (!this.connectPromise) {
+      void this.connect();
+    }
   }
 
   private startPing() {
@@ -439,6 +482,16 @@ class GatewaySocketPool {
   closeAll() {
     this.sockets.forEach((s) => s.close());
     this.sockets.clear();
+  }
+
+  /** Wake & verify all active profile sockets after Android resume or network reconnect. */
+  wakeAll() {
+    if (!this.getConn()) return;
+    if (this.sockets.size === 0) {
+      void this.ensureConnected('default');
+      return;
+    }
+    this.sockets.forEach((s) => s.wake());
   }
 
   // ---- High-level RPC wrappers --------------------------------------------
@@ -996,9 +1049,127 @@ class GatewaySocketPool {
     }>('groups.send', params, 45_000);
   }
 
+  // ---- Hermes v1.0.0 RPC Extensions ----------------------------------------
+
+  listInbox(profile = 'default', limit = 50) {
+    return this.getSocket(profile).when<{
+      items: Array<{
+        session_id: string;
+        job_id: string;
+        job_name: string;
+        delivered_at: number;
+        preview: string;
+        unread: boolean;
+        running: boolean;
+      }>;
+      unread_count: number;
+    }>('inbox.list', {
+      limit,
+      ...this.profFields(profile),
+    });
+  }
+
+  markInboxRead(sessionId: string, read = true, profile = 'default') {
+    return this.getSocket(profile).when<{ session_id: string; unread: boolean }>('inbox.read', {
+      session_id: sessionId,
+      read,
+      ...this.profFields(profile),
+    });
+  }
+
+  getSessionWorktrees(sessionId: string, profile = 'default') {
+    return this.getSocket(profile).when<{
+      worktrees: Array<{
+        path: string;
+        branch: string | null;
+        repo: string;
+        subagent_id: string | null;
+        goal: string | null;
+      }>;
+    }>('session.worktrees', {
+      session_id: sessionId,
+      ...this.profFields(profile),
+    });
+  }
+
+  getSessionContextBreakdown(sessionId: string, profile = 'default') {
+    return this.getSocket(profile).when<{
+      context_max?: number;
+      context_percent?: number;
+      context_used?: number;
+      prompt_cache?: {
+        guaranteed_until?: number | null;
+        estimated_until?: number | null;
+        tier?: string | null;
+        confidence?: string;
+        reason?: string;
+        warming_off?: boolean;
+        tier_pending?: boolean;
+      } | null;
+    }>('session.context_breakdown', {
+      session_id: sessionId,
+      ...this.profFields(profile),
+    });
+  }
+
+  listBotDeliveries(profile = 'default') {
+    return this.getSocket(profile).when<{
+      sender: string;
+      deliveries: Array<{
+        delivery_id: string;
+        target: string;
+        target_handle: string;
+        state: 'queued' | 'claimed' | 'working' | 'waiting_on_you' | 'failed';
+        since: number;
+        preview: string;
+        waiting_on?: string | null;
+        reason?: string | null;
+        error?: string | null;
+      }>;
+    }>('bot_delivery.list', {
+      ...this.profFields(profile),
+    });
+  }
+
+  updateGroupMembers(
+    params: {
+      room_id: string;
+      event_id: string;
+      expected_revision: number;
+      members: Array<{ member_id?: string; profile?: string; handle?: string; display_name?: string }>;
+    },
+    profile = 'default',
+  ) {
+    return this.getSocket(profile).when<{ room: GroupRoomSummary }>('groups.members.update', params);
+  }
+
+  getMcpRuntimeStatus(profile = 'default') {
+    return this.getSocket(profile).when<{
+      servers?: Array<{
+        name: string;
+        status?: string;
+        tool_count?: number;
+        tools?: string[];
+        error?: string | null;
+        enabled?: boolean;
+      }>;
+    }>('mcp.servers.status', {
+      ...this.profFields(profile),
+    });
+  }
+
   call<T = unknown>(method: string, params: Record<string, unknown> = {}, profile = 'default') {
     return this.getSocket(profile).when<T>(method, params);
   }
 }
 
 export const wsPool = new GatewaySocketPool();
+
+if (typeof window !== 'undefined') {
+  const wake = () => wsPool.wakeAll();
+  window.addEventListener('online', wake);
+  window.addEventListener('hermes:app-resume', wake);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) wake();
+  });
+}

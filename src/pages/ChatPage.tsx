@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowDown, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import { pickLatestSession, useProfiles, useSessionMessages, useSessions } from '@/hooks/useGatewayQueries';
+import { ArrowDown, ArrowUpRight, ChevronDown, ChevronUp, Loader2, Plug, Search, Users, X } from 'lucide-react';
+import { pickLatestSession, useBotDeliveries, useProfiles, useSessionMessages, useSessions } from '@/hooks/useGatewayQueries';
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll';
 import { useUiStore } from '@/stores/uiStore';
 import { extractSessionUsagePatch, useChatStore } from '@/stores/chatStore';
@@ -18,6 +18,7 @@ import { ChatInspector } from '@/components/chat/ChatInspector';
 import { ChatHeaderIsland } from '@/components/chat/ChatHeaderIsland';
 import { SideChatDrawer } from '@/components/chat/SideChatDrawer';
 import { BotAvatar, resolveBotAvatarState } from '@/components/ui/BotAvatar';
+import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { Skeleton } from '@/components/ui/EmptyState';
 import type { SessionMessage } from '@/types/gateway';
 import { cn } from '@/lib/cn';
@@ -33,7 +34,22 @@ const QUICK_STARTERS = [
   '检查当前工作区 Git 状态',
 ];
 
+function useIsXlDesktop(): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : true,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const onChange = () => setMatches(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return matches;
+}
+
 export function ChatPage() {
+  const isXlDesktop = useIsXlDesktop();
+  const [mobileInspectorMounted, setMobileInspectorMounted] = useState(false);
   const { sessionId: rawSessionId } = useParams<{ sessionId?: string }>();
   const sessionId = rawSessionId ? decodeURIComponent(rawSessionId) : undefined;
   const location = useLocation();
@@ -41,8 +57,17 @@ export function ChatPage() {
   const isExplicitNew = Boolean((location.state as { isNew?: boolean } | null)?.isNew);
 
   const activeProfile = useUiStore((s) => s.activeProfile);
+  const setActiveProfile = useUiStore((s) => s.setActiveProfile);
   const rightPanelOpen = useUiStore((s) => s.rightPanelOpen);
   const setRightPanelOpen = useUiStore((s) => s.setRightPanelOpen);
+  const rightPanelTab = useUiStore((s) => s.rightPanelTab);
+  const setRightPanelTab = useUiStore((s) => s.setRightPanelTab);
+
+  useEffect(() => {
+    if (rightPanelOpen && !isXlDesktop && !mobileInspectorMounted) {
+      setMobileInspectorMounted(true);
+    }
+  }, [rightPanelOpen, isXlDesktop, mobileInspectorMounted]);
 
   const [renaming, setRenaming] = useState(false);
   const [renameVal, setRenameVal] = useState('');
@@ -64,8 +89,9 @@ export function ChatPage() {
   const { data: serverMessages = [], isLoading: messagesLoading } = useSessionMessages(sessionId, activeProfile);
 
   // When landing on `/` or `/chat` (without clicking "+ 新建会话"), automatically open the active Bot's latest session!
+  // Uses cached snapshot immediately at 0ms if available, without waiting for first network fetch!
   useEffect(() => {
-    if (sessionId || isExplicitNew || !sessionsFetched || sessionsPlaceholder) return;
+    if (sessionId || isExplicitNew || (!sessionsFetched && sessions.length === 0) || sessionsPlaceholder) return;
     const latest = pickLatestSession(sessions);
     if (latest) {
       navigate(`/chat/${encodeURIComponent(latest.id)}`, { replace: true });
@@ -76,6 +102,8 @@ export function ChatPage() {
   const optimistic = useChatStore((s) => (sessionId ? s.optimisticMessages[sessionId] ?? EMPTY_MESSAGES : EMPTY_MESSAGES));
   const realtimeUsage = useChatStore((s) => (sessionId ? s.sessionUsage[sessionId] : undefined));
   const sessionSubagents = useChatStore((s) => (sessionId ? s.subagents[sessionId] ?? EMPTY_SUBAGENTS : EMPTY_SUBAGENTS));
+  const sessionPluginCards = useChatStore((s) => (sessionId ? s.pluginCards[sessionId] : undefined));
+  const dismissPluginCard = useChatStore((s) => s.dismissPluginCard);
   const allApprovals = useChatStore((s) => s.approvals);
   const resolveApproval = useChatStore((s) => s.resolveApproval);
   const addOptimistic = useChatStore((s) => s.addOptimisticUserMessage);
@@ -88,6 +116,7 @@ export function ChatPage() {
   const effectiveProfile = currentSession?.profile_name || currentSession?.profile || activeProfile;
   const profileObj = profiles.find((p) => p.name === effectiveProfile);
   const botDisplayName = getProfileDisplayName(profileObj, effectiveProfile);
+  const { data: botDeliveries = [] } = useBotDeliveries(effectiveProfile, Boolean(sessionId));
 
   // Clear sidebar unread badge once the user views this Bot
   useEffect(() => {
@@ -116,12 +145,22 @@ export function ChatPage() {
             useChatStore.getState().setSessionUsage(sessionId, patch);
           }
         }
-        // Also query authoritative session.stats for live context_tokens & context_length
+        // Also query authoritative session.stats & Hermes 1.0.0 session.context_breakdown (for live Prompt Cache TTL on reopened chats!)
         void wsPool
           .getSessionStats(sessionId, effectiveProfile)
           .then((stats) => {
             if (cancelled || !stats) return;
             const patch = extractSessionUsagePatch(stats);
+            if (Object.keys(patch).length > 0) {
+              useChatStore.getState().setSessionUsage(sessionId, patch);
+            }
+          })
+          .catch(() => undefined);
+        void wsPool
+          .getSessionContextBreakdown(sessionId, effectiveProfile)
+          .then((bd) => {
+            if (cancelled || !bd) return;
+            const patch = extractSessionUsagePatch(bd as Record<string, any>);
             if (Object.keys(patch).length > 0) {
               useChatStore.getState().setSessionUsage(sessionId, patch);
             }
@@ -537,6 +576,17 @@ export function ChatPage() {
           isStreaming={isStreaming}
           streamStartedAt={liveTurn?.startedAt}
           activeToolName={activeRunningTool}
+          cacheWarmUntil={realtimeUsage?.cacheWarmUntil}
+          cacheHitPct={realtimeUsage?.cacheHitPct ?? null}
+          splitPreviewOpen={rightPanelOpen && rightPanelTab === 'preview'}
+          onToggleSplitPreview={() => {
+            if (rightPanelOpen && rightPanelTab === 'preview') {
+              setRightPanelTab('overview');
+            } else {
+              setRightPanelOpen(true);
+              setRightPanelTab('preview');
+            }
+          }}
         />
 
         {/* Scrollable Message Stream (flows gracefully underneath the floating glass pill) */}
@@ -546,8 +596,8 @@ export function ChatPage() {
             data-chat-scroll=""
             {...scrollHandlers}
             className={cn(
-              'h-full overflow-y-auto px-4 sm:px-10 pb-6 transition-[padding-top] duration-300',
-              hasIslandPod ? 'pt-24' : 'pt-16',
+              'h-full overflow-y-auto px-3.5 sm:px-7 pb-6 transition-[padding-top] duration-200',
+              hasIslandPod ? 'pt-24' : 'pt-3 lg:pt-16',
             )}
           >
             <div ref={contentRef} className="mx-auto max-w-3xl">
@@ -627,6 +677,38 @@ export function ChatPage() {
                     );
                   })}
                   {liveTurn && <LiveStreamingMessage turn={liveTurn} botName={botDisplayName} profileKey={effectiveProfile} />}
+
+                  {/* Hermes 1.0.0 Inline Plugin Cards (`plugin.card` events) */}
+                  {sessionPluginCards && sessionPluginCards.length > 0 && (
+                    <div className="mt-4 space-y-2.5">
+                      {sessionPluginCards.map((card) => (
+                        <div
+                          key={card.id}
+                          className="rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-surface)] p-3.5 shadow-[var(--shadow-card)]"
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--accent)]">
+                              <Plug className="w-3.5 h-3.5" />
+                              插件卡片 · {card.pluginId}
+                            </span>
+                            {sessionId && (
+                              <button
+                                type="button"
+                                onClick={() => dismissPluginCard(sessionId, card.id)}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                                title="收起卡片"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-[13px] leading-relaxed">
+                            <MarkdownRenderer content={card.text} profile={effectiveProfile} sessionId={sessionId} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
               <div className="h-8" />
@@ -771,8 +853,81 @@ export function ChatPage() {
         </div>
 
         {/* Bottom Composer */}
-        <div className="relative z-30 px-4 sm:px-10 pb-4 pt-1 shrink-0">
+        <div className="relative z-30 px-3 sm:px-6 pb-3 sm:pb-4 pt-1 shrink-0 safe-area-bottom">
           <div className="mx-auto max-w-3xl">
+            {/* Hermes 1.0.0 "Waiting on teammates" Live Strip */}
+            {botDeliveries.length > 0 && (
+              <div className="mb-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-3 py-2 shadow-[var(--shadow-card)]">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--text-secondary)] mb-1.5">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    等待队友响应 ({botDeliveries.length})
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {botDeliveries.slice(0, 3).map((d) => {
+                    const isFailed = d.state === 'failed';
+                    const isWaitingUser = d.state === 'waiting_on_you';
+                    const label =
+                      d.state === 'working'
+                        ? '处理中'
+                        : d.state === 'queued' || d.state === 'claimed'
+                          ? '排队中'
+                          : isWaitingUser
+                            ? '等待你确认'
+                            : '投递失败';
+                    return (
+                      <div
+                        key={d.delivery_id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-panel)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11.5px]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {d.state === 'working' ? (
+                            <Loader2 className="w-3 h-3 text-[var(--accent)] animate-spin shrink-0" />
+                          ) : (
+                            <span
+                              className={cn(
+                                'h-2 w-2 rounded-full shrink-0',
+                                isFailed ? 'bg-[var(--err)]' : isWaitingUser ? 'bg-[var(--warn)]' : 'bg-[var(--ok)]',
+                              )}
+                            />
+                          )}
+                          <span className="font-medium text-[var(--text-primary)] shrink-0">
+                            @{d.target_handle || d.target}
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded-md px-1.5 py-[0.5px] text-[10px] font-medium shrink-0',
+                              isFailed
+                                ? 'bg-[var(--err-soft)] text-[var(--err)]'
+                                : isWaitingUser
+                                  ? 'bg-[var(--warn-soft)] text-[var(--warn)]'
+                                  : 'bg-[var(--accent-soft)] text-[var(--accent)]',
+                            )}
+                          >
+                            {label}
+                          </span>
+                          <span className="truncate text-[var(--text-muted)]">{d.preview || d.error || ''}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (d.target) {
+                              setActiveProfile(d.target);
+                              navigate('/chat');
+                            }
+                          }}
+                          className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--accent)] hover:underline shrink-0 cursor-pointer"
+                        >
+                          查看
+                          <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <ApprovalBanner sessionId={sessionId} />
             <ChatComposer
               sessionId={sessionId}
@@ -806,52 +961,104 @@ export function ChatPage() {
         />
       </div>
 
-      {/* Right Collapsible & Resizable Workbench / Inspector with smooth spring slide */}
-      <AnimatePresence initial={false}>
-        {rightPanelOpen && (
-          <motion.div
-            key="chat-inspector-col"
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: rightPanelWidth, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={
-              inspectorDragging
-                ? { duration: 0 }
-                : { type: 'spring', stiffness: 400, damping: 36 }
-            }
-            className="hidden xl:block h-full shrink-0 overflow-hidden"
-          >
-            <ChatInspector
-              sessionId={sessionId}
-              session={currentSession}
-              sessions={sessions}
-              profile={profileObj}
-              botDisplayName={botDisplayName}
-              profileName={effectiveProfile}
-              messages={allMessages}
-              userTurnAnchors={userTurnAnchors}
-              totalToolCalls={totalToolCalls}
-              contextTokens={contextUsedTokens}
-              contextTokensEstimated={contextTokensEstimated}
-              isStreaming={isStreaming}
-              avatarState={avatarState}
-              onResizingChange={setInspectorDragging}
-              onSelectSession={(sid) => navigate(`/chat/${encodeURIComponent(sid)}`)}
-              onNewSession={() => navigate('/chat', { state: { isNew: true } })}
-              onPin={sessionId ? () => void handlePin() : undefined}
-              onBranch={sessionId ? () => void handleBranch() : undefined}
-              onDelete={sessionId ? () => void handleDelete() : undefined}
-              onOpenSearch={() => {
-                setFindOpen(true);
-                requestAnimationFrame(() => {
-                  findInputRef.current?.focus();
-                  findInputRef.current?.select();
-                });
-              }}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Right Collapsible & Resizable Workbench / Inspector (desktop >= xl only) */}
+      {isXlDesktop && (
+        <AnimatePresence initial={false}>
+          {rightPanelOpen && (
+            <motion.div
+              key="chat-inspector-col"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: rightPanelWidth, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={
+                inspectorDragging
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 400, damping: 36 }
+              }
+              className="h-full shrink-0 overflow-hidden"
+            >
+              <ChatInspector
+                sessionId={sessionId}
+                session={currentSession}
+                sessions={sessions}
+                profile={profileObj}
+                botDisplayName={botDisplayName}
+                profileName={effectiveProfile}
+                messages={allMessages}
+                userTurnAnchors={userTurnAnchors}
+                totalToolCalls={totalToolCalls}
+                contextTokens={contextUsedTokens}
+                contextTokensEstimated={contextTokensEstimated}
+                isStreaming={isStreaming}
+                avatarState={avatarState}
+                onResizingChange={setInspectorDragging}
+                onSelectSession={(sid) => navigate(`/chat/${encodeURIComponent(sid)}`)}
+                onNewSession={() => navigate('/chat', { state: { isNew: true } })}
+                onPin={sessionId ? () => void handlePin() : undefined}
+                onBranch={sessionId ? () => void handleBranch() : undefined}
+                onDelete={sessionId ? () => void handleDelete() : undefined}
+                onOpenSearch={() => {
+                  setFindOpen(true);
+                  requestAnimationFrame(() => {
+                    findInputRef.current?.focus();
+                    findInputRef.current?.select();
+                  });
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}
+
+      {/* Mobile / Tablet Pure-GPU Slide-Over Inspector Drawer (< xl, keeps alive after first open!) */}
+      {!isXlDesktop && (
+        <div
+          data-open={rightPanelOpen ? 'true' : 'false'}
+          aria-hidden={!rightPanelOpen}
+          className="hb-drawer-backdrop xl:hidden"
+        >
+          <div onClick={() => setRightPanelOpen(false)} className="hb-drawer-scrim" />
+          <div className="hb-drawer-panel-right overflow-hidden safe-area-y">
+            {mobileInspectorMounted && (
+              <ChatInspector
+                mobileSheet
+                sessionId={sessionId}
+                session={currentSession}
+                sessions={sessions}
+                profile={profileObj}
+                botDisplayName={botDisplayName}
+                profileName={effectiveProfile}
+                messages={allMessages}
+                userTurnAnchors={userTurnAnchors}
+                totalToolCalls={totalToolCalls}
+                contextTokens={contextUsedTokens}
+                contextTokensEstimated={contextTokensEstimated}
+                isStreaming={isStreaming}
+                avatarState={avatarState}
+                onSelectSession={(sid) => {
+                  navigate(`/chat/${encodeURIComponent(sid)}`);
+                  setRightPanelOpen(false);
+                }}
+                onNewSession={() => {
+                  navigate('/chat', { state: { isNew: true } });
+                  setRightPanelOpen(false);
+                }}
+                onPin={sessionId ? () => void handlePin() : undefined}
+                onBranch={sessionId ? () => void handleBranch() : undefined}
+                onDelete={sessionId ? () => void handleDelete() : undefined}
+                onOpenSearch={() => {
+                  setRightPanelOpen(false);
+                  setFindOpen(true);
+                  requestAnimationFrame(() => {
+                    findInputRef.current?.focus();
+                    findInputRef.current?.select();
+                  });
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

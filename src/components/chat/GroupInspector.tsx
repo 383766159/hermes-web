@@ -24,13 +24,17 @@ import {
   Search,
   Share,
   Square,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { apiGet } from '@/lib/api';
-import { asList, formatBytes, formatRelativeTime } from '@/lib/format';
+import { asList, formatBytes, formatRelativeTime, uuid } from '@/lib/format';
 import { getProfileDisplayName } from '@/lib/profiles';
 import { useGlide } from '@/lib/motion';
+import { useProfiles } from '@/hooks/useGatewayQueries';
+import { wsPool } from '@/lib/ws';
+import { queryClient } from '@/lib/queryClient';
 import { useUiStore, type ChatInspectorTab } from '@/stores/uiStore';
 import type { FsEntry, GroupRoomSummary, ProfileItem } from '@/types/gateway';
 import { BotAvatar, MemberPile, RoomAvatar } from '@/components/ui/BotAvatar';
@@ -168,6 +172,7 @@ export function GroupInspector({
   onOpenBotChat,
   onSelectRoom,
   onResizingChange,
+  mobileSheet = false,
 }: {
   roomId: string;
   roomTitle: string;
@@ -187,6 +192,7 @@ export function GroupInspector({
   onOpenBotChat: (profileName: string) => void;
   onSelectRoom: (id: string) => void;
   onResizingChange?: (dragging: boolean) => void;
+  mobileSheet?: boolean;
 }) {
   const rawTab = useUiStore((s) => s.rightPanelTab);
   const setRightPanelTab = useUiStore((s) => s.setRightPanelTab);
@@ -208,7 +214,56 @@ export function GroupInspector({
   const [downloadingTarget, setDownloadingTarget] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<{ path: string; text?: string; dataUrl?: string; isBinary?: boolean; loading?: boolean } | null>(null);
   const [diffFile, setDiffFile] = useState<{ file: string; diff: string } | null>(null);
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [draftProfiles, setDraftProfiles] = useState<string[]>([]);
+  const [savingMembers, setSavingMembers] = useState(false);
   const dragStartRef = useRef<{ x: number; w: number } | null>(null);
+  const { data: allProfiles = [] } = useProfiles();
+
+  const openMemberEditor = () => {
+    const currentKeys = members
+      .map((m) => m.profile?.name || m.key)
+      .filter((k) => allProfiles.some((p) => p.name === k));
+    setDraftProfiles(currentKeys);
+    setMemberModalOpen(true);
+  };
+
+  const handleSaveGroupMembers = async () => {
+    if (draftProfiles.length < 2) {
+      toast.error('群聊至少需要 2 位智能体成员');
+      return;
+    }
+    setSavingMembers(true);
+    try {
+      const fresh = await wsPool.getGroupState(roomId);
+      const rev = Number((fresh?.room as any)?.revision ?? 0);
+      const memberPayload = draftProfiles.map((pName) => {
+        const p = allProfiles.find((x) => x.name === pName);
+        return {
+          profile: pName,
+          handle: pName,
+          display_name: p ? getProfileDisplayName(p) : pName,
+        };
+      });
+      await wsPool.updateGroupMembers({
+        room_id: roomId,
+        event_id: uuid(),
+        expected_revision: rev,
+        members: memberPayload,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['groups'] }),
+        queryClient.invalidateQueries({ queryKey: ['group-state', roomId] }),
+      ]);
+      onRefresh();
+      setMemberModalOpen(false);
+      toast.success(`已更新群聊成员（当前 ${draftProfiles.length} 位）`);
+    } catch (err) {
+      toast.error(`更新成员失败：${(err as Error).message}`);
+    } finally {
+      setSavingMembers(false);
+    }
+  };
 
   useEffect(() => {
     setBrowsePath('');
@@ -440,29 +495,34 @@ export function GroupInspector({
 
   return (
     <aside
-      style={{ width: panelWidth }}
-      className="relative flex h-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] shrink-0 select-none"
+      style={mobileSheet ? undefined : { width: panelWidth }}
+      className={cn(
+        'relative flex h-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] shrink-0 select-none',
+        mobileSheet && 'w-full',
+      )}
     >
-      {/* Left-edge Drag-to-Resize Grip */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="调整右侧栏宽度"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          dragStartRef.current = { x: e.clientX, w: panelWidth };
-          setDraggingResize(true);
-        }}
-        className="group absolute left-0 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
-      >
+      {/* Left-edge Drag-to-Resize Grip (desktop only) */}
+      {!mobileSheet && (
         <div
-          className={cn(
-            'h-full w-[2px] transition-colors',
-            draggingResize ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
-          )}
-        />
-      </div>
-      {draggingResize && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整右侧栏宽度"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dragStartRef.current = { x: e.clientX, w: panelWidth };
+            setDraggingResize(true);
+          }}
+          className="group absolute left-0 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
+        >
+          <div
+            className={cn(
+              'h-full w-[2px] transition-colors',
+              draggingResize ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
+            )}
+          />
+        </div>
+      )}
+      {!mobileSheet && draggingResize && <div className="fixed inset-0 z-50 cursor-col-resize" />}
 
       {/* Top Row: Compact Inline Group Identity (when off Overview) + Tactile Round Buttons */}
       <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1 shrink-0">
@@ -671,7 +731,14 @@ export function GroupInspector({
                     {members.length}
                   </span>
                 </div>
-                <span className="text-[10.5px] text-[var(--text-muted)]">点击进私聊</span>
+                <button
+                  type="button"
+                  onClick={openMemberEditor}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  增减成员
+                </button>
               </div>
 
               {members.length === 0 ? (
@@ -1132,6 +1199,75 @@ export function GroupInspector({
           </>
         )}
       </div>
+
+      {/* Hermes 1.0.0 Dynamic Group Members Modal (add/remove mid-conversation without losing history) */}
+      <Modal
+        open={memberModalOpen}
+        onClose={() => setMemberModalOpen(false)}
+        title="编辑群聊成员"
+        subtitle="Hermes 1.0.0 支持对话中途随时增减智能体，现有讨论记录不会丢失"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setMemberModalOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingMembers}
+              disabled={draftProfiles.length < 2}
+              onClick={() => void handleSaveGroupMembers()}
+            >
+              保存成员 ({draftProfiles.length})
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2 max-h-[55vh] overflow-y-auto">
+          {allProfiles.map((p) => {
+            const checked = draftProfiles.includes(p.name);
+            return (
+              <button
+                key={p.name}
+                type="button"
+                onClick={() =>
+                  setDraftProfiles((prev) =>
+                    prev.includes(p.name) ? prev.filter((x) => x !== p.name) : [...prev, p.name],
+                  )
+                }
+                className={cn(
+                  'w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer',
+                  checked
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)]',
+                )}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BotAvatar name={p.name} profile={p} size={28} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      {getProfileDisplayName(p)}
+                    </div>
+                    <div className="text-[10.5px] font-mono-code text-[var(--text-muted)] truncate">
+                      @{p.name}{p.description ? ` · ${p.description}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    'flex h-5 w-5 items-center justify-center rounded-md border shrink-0 transition-colors',
+                    checked
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-surface)]',
+                  )}
+                >
+                  {checked && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Modal>
 
       {/* File / Image Preview Modal */}
       <Modal

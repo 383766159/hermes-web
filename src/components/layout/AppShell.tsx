@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import {
+  Inbox,
   LayoutGrid,
   LogOut,
   Menu,
@@ -9,6 +9,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   Pin,
   Plus,
   Search,
@@ -17,6 +18,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import {
+  isNativeAndroid,
+  registerAndroidBackHandler,
+  sendNativeNotification,
+  triggerNativeHaptic,
+} from '@/lib/nativeBridge';
+import { useLongPress } from '@/hooks/useLongPress';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore, type SidebarTab } from '@/stores/uiStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -25,6 +33,7 @@ import {
   pickLatestSession,
   useGatewayStatus,
   useGroupRooms,
+  useInbox,
   useLatestSessionsByProfile,
   useModelInfo,
   useProfiles,
@@ -53,12 +62,33 @@ const SIDEBAR_TABS: Array<{ id: SidebarTab; label: string }> = [
   { id: 'sessions', label: '会话' },
 ];
 
+function useIsDesktopLg(): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setMatches(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return matches;
+}
+
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const isDesktop = useIsDesktopLg();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profilePreviewsReady, setProfilePreviewsReady] = useState(() => !isNativeAndroid());
+  const drawerRootRef = useRef<HTMLDivElement | null>(null);
+  const drawerScrimRef = useRef<HTMLDivElement | null>(null);
+  const drawerPanelRef = useRef<HTMLElement | null>(null);
+  const mobileMenuOpenRef = useRef(false);
+  mobileMenuOpenRef.current = mobileMenuOpen;
   const [sessionSearch, setSessionSearch] = useState('');
   const [contextMenu, setContextMenu] = useState<SidebarContextState | null>(null);
+  const longPress = useLongPress();
 
   const connection = useAuthStore((s) => s.connection);
   const logout = useAuthStore((s) => s.logout);
@@ -83,6 +113,8 @@ export function AppShell() {
   const setCreateGroupOpen = useUiStore((s) => s.setCreateGroupOpen);
   const desktopNotifications = useUiStore((s) => s.desktopNotifications);
   const setDesktopNotifications = useUiStore((s) => s.setDesktopNotifications);
+  const rightPanelOpen = useUiStore((s) => s.rightPanelOpen);
+  const setRightPanelOpen = useUiStore((s) => s.setRightPanelOpen);
 
   const [statusPopover, setStatusPopover] = useState<'top' | 'bottom' | 'rail' | null>(null);
   const [doneTabHint, setDoneTabHint] = useState<string | null>(null);
@@ -130,9 +162,12 @@ export function AppShell() {
   const { data: profiles = [] } = useProfiles();
   const { data: sessions = [] } = useSessions(activeProfile, { limit: 100 });
   const { data: rooms = [] } = useGroupRooms();
+  const { data: inboxData } = useInbox(activeProfile, 30);
+  const inboxUnread = inboxData?.unread_count ?? 0;
 
   const isToolsRoute = location.pathname.startsWith('/tools');
   const isSettingsRoute = location.pathname.startsWith('/settings');
+  const isInboxRoute = location.pathname.startsWith('/inbox');
   const currentChatId = location.pathname.startsWith('/chat/')
     ? decodeURIComponent(location.pathname.slice('/chat/'.length))
     : undefined;
@@ -140,7 +175,131 @@ export function AppShell() {
     ? decodeURIComponent(location.pathname.slice('/groups/'.length))
     : undefined;
 
-  const profileNames = useMemo(() => profiles.map((p) => p.name), [profiles]);
+  // Defer 7-profile background preview storm on Android so WS ticket + active chat get 100% of the pipe at cold start!
+  useEffect(() => {
+    if (profilePreviewsReady) return;
+    if (mobileMenuOpen) {
+      setProfilePreviewsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setProfilePreviewsReady(true), 2_200);
+    return () => clearTimeout(timer);
+  }, [profilePreviewsReady, mobileMenuOpen]);
+
+  // 60fps zero-re-render finger-tracking swipe gestures for mobile sidebar (left-edge open & drag-left close)
+  useEffect(() => {
+    if (isDesktop) return;
+    const EDGE_GRAB_PX = 34;
+    let mode: 'idle' | 'pending-open' | 'pending-close' | 'dragging' = 'idle';
+    let startX = 0;
+    let startY = 0;
+    let drawerWidth = 300;
+    let progress = 0;
+
+    const applyVisual = (p: number) => {
+      const clamped = Math.max(0, Math.min(1, p));
+      progress = clamped;
+      const root = drawerRootRef.current;
+      const scrim = drawerScrimRef.current;
+      const panel = drawerPanelRef.current;
+      if (!root || !scrim || !panel) return;
+      root.classList.add('hb-drawer-dragging');
+      root.style.visibility = 'visible';
+      root.style.pointerEvents = 'auto';
+      scrim.style.opacity = String(clamped);
+      panel.style.transform = `translate3d(${(-100 * (1 - clamped)).toFixed(2)}%, 0, 0)`;
+    };
+
+    const clearInline = () => {
+      const root = drawerRootRef.current;
+      const scrim = drawerScrimRef.current;
+      const panel = drawerPanelRef.current;
+      if (root) {
+        root.classList.remove('hb-drawer-dragging');
+        root.style.visibility = '';
+        root.style.pointerEvents = '';
+      }
+      if (scrim) scrim.style.opacity = '';
+      if (panel) panel.style.transform = '';
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      drawerWidth = drawerPanelRef.current?.offsetWidth || Math.min(window.innerWidth * 0.82, 310);
+      if (mobileMenuOpenRef.current) {
+        mode = 'pending-close';
+        progress = 1;
+      } else if (startX <= EDGE_GRAB_PX) {
+        mode = 'pending-open';
+        progress = 0;
+      } else {
+        mode = 'idle';
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (mode === 'idle' || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      if (mode === 'pending-open') {
+        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+          mode = 'idle';
+          return;
+        }
+        if (dx > 10) {
+          mode = 'dragging';
+        } else {
+          return;
+        }
+      } else if (mode === 'pending-close') {
+        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+          mode = 'idle';
+          return;
+        }
+        if (dx < -10) {
+          mode = 'dragging';
+        } else {
+          return;
+        }
+      }
+      if (mode === 'dragging') {
+        const base = mobileMenuOpenRef.current ? 1 : 0;
+        applyVisual(base + dx / Math.max(drawerWidth, 200));
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (mode !== 'dragging') {
+        mode = 'idle';
+        return;
+      }
+      const shouldOpen = mobileMenuOpenRef.current ? progress > 0.65 : progress > 0.28;
+      mode = 'idle';
+      clearInline();
+      setMobileMenuOpen(shouldOpen);
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      clearInline();
+    };
+  }, [isDesktop]);
+
+  const profileNames = useMemo(
+    () => (profilePreviewsReady ? profiles.map((p) => p.name) : []),
+    [profiles, profilePreviewsReady],
+  );
   const perProfileLatest = useLatestSessionsByProfile(profileNames);
   const selectSeqRef = useRef(0);
 
@@ -172,7 +331,12 @@ export function AppShell() {
   const handleToggleNotifications = async () => {
     if (desktopNotifications) {
       setDesktopNotifications(false);
-      toast.info('已关闭后台完成桌面提醒');
+      toast.info('已关闭后台完成提醒');
+      return;
+    }
+    if (isNativeAndroid()) {
+      setDesktopNotifications(true);
+      toast.success('已开启 Android 后台通知提醒');
       return;
     }
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -194,6 +358,68 @@ export function AppShell() {
       toast.error('浏览器通知权限被拒绝，请在浏览器站点设置中允许通知');
     }
   };
+
+  // Android native notification click deep-link -> jump straight to target session
+  useEffect(() => {
+    window.__hermesOpenSession = (sid: string) => {
+      if (sid) navigate(`/chat/${encodeURIComponent(sid)}`);
+    };
+    return () => {
+      delete window.__hermesOpenSession;
+    };
+  }, [navigate]);
+
+  // Android system Back gesture / button: close overlays first, then pop route history
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      const ui = useUiStore.getState();
+      if (contextMenu) {
+        setContextMenu(null);
+        return true;
+      }
+      if (statusPopover) {
+        setStatusPopover(null);
+        return true;
+      }
+      if (ui.settingsOpen) {
+        ui.closeSettings();
+        return true;
+      }
+      if (ui.commandPaletteOpen) {
+        ui.setCommandPaletteOpen(false);
+        return true;
+      }
+      if (ui.modelPickerOpen) {
+        ui.setModelPickerOpen(false);
+        return true;
+      }
+      if (ui.createBotOpen) {
+        ui.setCreateBotOpen(false);
+        return true;
+      }
+      if (ui.createGroupOpen) {
+        ui.setCreateGroupOpen(false);
+        return true;
+      }
+      if (mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return true;
+      }
+      if (window.innerWidth < 1280 && ui.rightPanelOpen) {
+        ui.setRightPanelOpen(false);
+        return true;
+      }
+      if (
+        location.pathname.startsWith('/tools') ||
+        location.pathname.startsWith('/settings') ||
+        location.pathname.startsWith('/inbox')
+      ) {
+        navigate('/chat');
+        return true;
+      }
+      return false;
+    });
+  }, [contextMenu, statusPopover, mobileMenuOpen, location.pathname, navigate]);
 
   const handleReconnectGateway = () => {
     wsPool.closeAll();
@@ -245,7 +471,13 @@ export function AppShell() {
           if (document.hidden) {
             setDoneTabHint(`✓ ${botLabel}已完成`);
           }
-          if (
+          if (desktopNotifications && isNativeAndroid()) {
+            sendNativeNotification(
+              `${botLabel} 已完成回复`,
+              info.textPreview || '点击查看最新回复结果',
+              sid,
+            );
+          } else if (
             desktopNotifications &&
             typeof window !== 'undefined' &&
             'Notification' in window &&
@@ -277,6 +509,16 @@ export function AppShell() {
     for (const req of approvals) {
       if (!prevApprovalIdsRef.current.has(req.request_id)) {
         if (
+          desktopNotifications &&
+          (document.hidden || (req.session_id && req.session_id !== currentChatId)) &&
+          isNativeAndroid()
+        ) {
+          sendNativeNotification(
+            'Hermes 需要你的审批确认',
+            req.command || req.description || '有待确认的危险操作请求',
+            req.session_id || '',
+          );
+        } else if (
           desktopNotifications &&
           (document.hidden || (req.session_id && req.session_id !== currentChatId)) &&
           typeof window !== 'undefined' &&
@@ -365,7 +607,7 @@ export function AppShell() {
   };
 
   const renderSidebar = (isMobile = false) => (
-    <div className="relative flex h-full flex-col bg-[var(--bg-sidebar)] select-none">
+    <div className={cn('relative flex h-full flex-col bg-[var(--bg-sidebar)] select-none', isMobile && 'safe-area-top')}>
       {/* Top: Brand Lockup (Plan B Aero Wing Logo + Editorial Wordmark) + Compact Controls */}
       <div className="relative flex h-14 items-center justify-between px-4 shrink-0">
         <button
@@ -374,10 +616,10 @@ export function AppShell() {
             navigate('/chat');
             if (isMobile) setMobileMenuOpen(false);
           }}
-          className="inline-flex items-center gap-2.5 cursor-pointer hover:opacity-85 transition-opacity"
+          className="inline-flex items-center gap-2.5 cursor-pointer hover:opacity-85 transition-opacity min-w-0"
         >
-          <HermesLogo size={24} className="rounded-[7px] shadow-2xs" />
-          <span className="font-serif-brand text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
+          <HermesLogo size={24} className="rounded-[7px] shadow-2xs shrink-0" />
+          <span className="font-serif-brand text-[20px] font-bold tracking-tight text-[var(--text-primary)] truncate">
             Hermes
           </span>
         </button>
@@ -405,7 +647,7 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setStatusPopover((v) => (v === 'top' ? null : 'top'))}
-            title={`网关 v${status?.version || '0.23.4'} · WS: ${wsState}`}
+            title={`网关 v${status?.version || '1.0.0'} · WS: ${wsState}`}
             aria-label="查看网关与连接状态"
             className="p-1 rounded-full hover:bg-[var(--bg-hover)] cursor-pointer"
           >
@@ -424,7 +666,7 @@ export function AppShell() {
         </div>
 
         <GatewayStatusPopover
-          open={!isMobile && statusPopover === 'top'}
+          open={statusPopover === 'top'}
           onClose={() => setStatusPopover(null)}
           anchorClassName="absolute top-full left-3 mt-1"
           baseUrl={connection?.baseUrl}
@@ -435,9 +677,13 @@ export function AppShell() {
           platformsConnected={status?.components?.platforms?.connected ?? 0}
           platformsConfigured={status?.components?.platforms?.configured ?? 0}
           desktopNotifications={desktopNotifications}
+          persistentAuth={Boolean(connection?.persistent)}
           onToggleNotifications={() => void handleToggleNotifications()}
           onReconnect={handleReconnectGateway}
-          onOpenSystem={() => openSettings('system')}
+          onOpenSystem={() => {
+            openSettings('system');
+            if (isMobile) setMobileMenuOpen(false);
+          }}
         />
       </div>
 
@@ -457,8 +703,31 @@ export function AppShell() {
         </button>
       </div>
 
-      {/* Simple 2-Row Navigation: 更多 + 设置 */}
+      {/* Simple Navigation: 收件箱 + 更多 + 设置 */}
       <div className="px-2.5 pb-3 space-y-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            navigate('/inbox');
+            if (isMobile) setMobileMenuOpen(false);
+          }}
+          className={cn(
+            'w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium transition-colors cursor-pointer',
+            isInboxRoute
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+          )}
+        >
+          <span className="inline-flex items-center gap-2.5">
+            <Inbox className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>收件箱</span>
+          </span>
+          {inboxUnread > 0 && (
+            <span className="rounded-full bg-[var(--ok-soft)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--ok)] tabular-nums">
+              {inboxUnread > 99 ? '99+' : inboxUnread}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -529,7 +798,7 @@ export function AppShell() {
         {sidebarTab === 'agents' && (
           <div className="space-y-0.5">
             {profiles.map((p) => {
-              const isAct = p.name === activeProfile && !isToolsRoute && !isSettingsRoute && !currentGroupId;
+              const isAct = p.name === activeProfile && !isToolsRoute && !isSettingsRoute && !isInboxRoute && !currentGroupId;
               const isContextOpen = contextMenu?.target.kind === 'agent' && contextMenu.target.profile.name === p.name;
               const latest = latestByProfile.get(p.name);
               const preview = latest?.snippet || p.description || '';
@@ -561,17 +830,29 @@ export function AppShell() {
                 <button
                   key={p.name}
                   type="button"
-                  onClick={() => void handleSelectAgent(p.name)}
+                  {...longPress.bind((pos) =>
+                    setContextMenu({
+                      x: pos.x,
+                      y: pos.y,
+                      isTouch: true,
+                      target: { kind: 'agent', profile: p, latestSessionId: latest?.id },
+                    }),
+                  )}
+                  onClick={() => {
+                    if (longPress.wasJustLongPressed()) return;
+                    void handleSelectAgent(p.name);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setContextMenu({
                       x: e.clientX,
                       y: e.clientY,
+                      isTouch: false,
                       target: { kind: 'agent', profile: p, latestSessionId: latest?.id },
                     });
                   }}
                   className={cn(
-                    'hb-pet-target w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer',
+                    'hb-pet-target long-press-target w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 lg:py-2 text-left transition-colors cursor-pointer',
                     isAct || isContextOpen ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]',
                   )}
                 >
@@ -646,7 +927,16 @@ export function AppShell() {
                   <button
                     key={id}
                     type="button"
+                    {...longPress.bind((pos) =>
+                      setContextMenu({
+                        x: pos.x,
+                        y: pos.y,
+                        isTouch: true,
+                        target: { kind: 'group', room: r },
+                      }),
+                    )}
                     onClick={() => {
+                      if (longPress.wasJustLongPressed()) return;
                       navigate(`/groups/${encodeURIComponent(id)}`);
                       if (isMobile) setMobileMenuOpen(false);
                     }}
@@ -655,11 +945,12 @@ export function AppShell() {
                       setContextMenu({
                         x: e.clientX,
                         y: e.clientY,
+                        isTouch: false,
                         target: { kind: 'group', room: r },
                       });
                     }}
                     className={cn(
-                      'w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      'long-press-target w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 lg:py-2 text-left transition-colors cursor-pointer',
                       active || isContextOpen ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]',
                     )}
                   >
@@ -715,7 +1006,16 @@ export function AppShell() {
                     <button
                       key={s.id}
                       type="button"
+                      {...longPress.bind((pos) =>
+                        setContextMenu({
+                          x: pos.x,
+                          y: pos.y,
+                          isTouch: true,
+                          target: { kind: 'session', session: s },
+                        }),
+                      )}
                       onClick={() => {
+                        if (longPress.wasJustLongPressed()) return;
                         const prof = s.profile_name || s.profile || activeProfile;
                         if (prof !== activeProfile) setActiveProfile(prof);
                         navigate(`/chat/${encodeURIComponent(s.id)}`);
@@ -726,11 +1026,12 @@ export function AppShell() {
                         setContextMenu({
                           x: e.clientX,
                           y: e.clientY,
+                          isTouch: false,
                           target: { kind: 'session', session: s },
                         });
                       }}
                       className={cn(
-                        'w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        'long-press-target w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 lg:py-2 text-left transition-colors cursor-pointer',
                         active || isContextOpen ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]',
                       )}
                     >
@@ -753,7 +1054,7 @@ export function AppShell() {
       </div>
 
       {/* Bottom Footer: Clean Quick Search (⌘K) + Compact Account & Live Status Bar */}
-      <div className="relative border-t border-[var(--border-subtle)] p-2.5 space-y-1.5 shrink-0">
+      <div className="relative border-t border-[var(--border-subtle)] p-2.5 space-y-1.5 shrink-0 safe-area-bottom">
         <GatewayStatusPopover
           open={statusPopover === 'bottom'}
           onClose={() => setStatusPopover(null)}
@@ -766,6 +1067,7 @@ export function AppShell() {
           platformsConnected={status?.components?.platforms?.connected ?? 0}
           platformsConfigured={status?.components?.platforms?.configured ?? 0}
           desktopNotifications={desktopNotifications}
+          persistentAuth={Boolean(connection?.persistent)}
           onToggleNotifications={() => void handleToggleNotifications()}
           onReconnect={handleReconnectGateway}
           onOpenSystem={() => {
@@ -786,7 +1088,7 @@ export function AppShell() {
             <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>快捷搜索</span>
           </span>
-          <kbd className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/80 px-1.5 py-0.5 text-[10px] font-mono-code text-[var(--text-muted)]">
+          <kbd className="hidden lg:inline-block rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/80 px-1.5 py-0.5 text-[10px] font-mono-code text-[var(--text-muted)]">
             ⌘K
           </kbd>
         </button>
@@ -852,6 +1154,23 @@ export function AppShell() {
 
         <button
           type="button"
+          onClick={() => navigate('/inbox')}
+          title="收件箱"
+          aria-label="收件箱"
+          className={cn(
+            'relative h-9 w-9 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer',
+            isInboxRoute
+              ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+          )}
+        >
+          <Inbox className="w-4 h-4" />
+          {inboxUnread > 0 && (
+            <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--ok)] ring-2 ring-[var(--bg-sidebar)]" />
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => navigate('/tools')}
           title="更多工具"
           aria-label="更多工具"
@@ -885,7 +1204,7 @@ export function AppShell() {
       {/* Scrollable Bot & Group Avatar Rail */}
       <div className="flex-1 min-h-0 w-full overflow-y-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none] flex flex-col items-center gap-1.5 py-1">
         {profiles.map((p) => {
-          const isAct = p.name === activeProfile && !isToolsRoute && !isSettingsRoute && !currentGroupId;
+          const isAct = p.name === activeProfile && !isToolsRoute && !isSettingsRoute && !isInboxRoute && !currentGroupId;
           const latest = latestByProfile.get(p.name);
           const botStreaming = Boolean(
             (latest?.id && liveTurns[latest.id]?.status === 'streaming') ||
@@ -990,6 +1309,7 @@ export function AppShell() {
           platformsConnected={status?.components?.platforms?.connected ?? 0}
           platformsConfigured={status?.components?.platforms?.configured ?? 0}
           desktopNotifications={desktopNotifications}
+          persistentAuth={Boolean(connection?.persistent)}
           onToggleNotifications={() => void handleToggleNotifications()}
           onReconnect={handleReconnectGateway}
           onOpenSystem={() => openSettings('system')}
@@ -1014,7 +1334,7 @@ export function AppShell() {
         <button
           type="button"
           onClick={() => setStatusPopover((v) => (v === 'rail' ? null : 'rail'))}
-          title={`网关 v${status?.version || '0.23.4'} · WS: ${wsState}`}
+          title={`网关 v${status?.version || '1.0.0'} · WS: ${wsState}`}
           aria-label="查看网关与连接状态"
           className="relative h-9 w-9 rounded-xl inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
@@ -1033,94 +1353,179 @@ export function AppShell() {
     </div>
   );
 
-  return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Desktop Minimal Sidebar (Resizable + Auto-Snap 64px Icon Rail) */}
-      <aside
-        style={{ width: leftSidebarRail ? 64 : leftSidebarWidth }}
-        className={cn(
-          'relative hidden lg:block h-full border-r border-[var(--border-subtle)] shrink-0',
-          !leftDragging && 'transition-[width] duration-250 ease-out',
-        )}
-      >
-        {leftSidebarRail ? renderIconRail() : renderSidebar(false)}
+  const activeProfileObj = profiles.find((p) => p.name === activeProfile);
+  const mobileHeaderTitle = isInboxRoute
+    ? '定时收件箱'
+    : isToolsRoute
+      ? '工作区工具'
+      : isSettingsRoute
+        ? '系统设置'
+        : currentGroupId
+          ? rooms.find((r) => (r.room_id || r.id) === currentGroupId)?.name || '多智能体群聊'
+          : activeProfileObj
+            ? getProfileDisplayName(activeProfileObj)
+            : 'Hermes';
+  const showMobileInspectorBtn = !isToolsRoute && !isSettingsRoute && !isInboxRoute;
 
-        {/* Right-edge Drag-to-Resize Grip (pull narrow < 155px to fold into Icon Rail!) */}
+  return (
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] safe-area-top">
+      {/* Desktop Minimal Sidebar (Resizable + Auto-Snap 64px Icon Rail) */}
+      {isDesktop && (
+        <aside
+          style={{ width: leftSidebarRail ? 64 : leftSidebarWidth }}
+          className={cn(
+            'relative h-full border-r border-[var(--border-subtle)] shrink-0',
+            !leftDragging && 'transition-[width] duration-250 ease-out',
+          )}
+        >
+          {leftSidebarRail ? renderIconRail() : renderSidebar(false)}
+
+          {/* Right-edge Drag-to-Resize Grip (pull narrow < 155px to fold into Icon Rail!) */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整左侧栏宽度"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              leftDragStartRef.current = {
+                x: e.clientX,
+                w: leftSidebarRail ? 64 : leftSidebarWidth,
+                wasRail: leftSidebarRail,
+              };
+              setLeftDragging(true);
+            }}
+            className="group absolute -right-1 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
+          >
+            <div
+              className={cn(
+                'mx-auto h-full w-[2px] transition-colors',
+                leftDragging ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
+              )}
+            />
+          </div>
+          {leftDragging && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+        </aside>
+      )}
+
+      {/* Permanently-mounted GPU-composited Mobile Drawer (0 mount jank, 60fps pure translate3d!) */}
+      {!isDesktop && (
         <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="调整左侧栏宽度"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            leftDragStartRef.current = {
-              x: e.clientX,
-              w: leftSidebarRail ? 64 : leftSidebarWidth,
-              wasRail: leftSidebarRail,
-            };
-            setLeftDragging(true);
-          }}
-          className="group absolute -right-1 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
+          ref={drawerRootRef}
+          data-open={mobileMenuOpen ? 'true' : 'false'}
+          aria-hidden={!mobileMenuOpen}
+          className="hb-drawer-backdrop lg:hidden"
         >
           <div
-            className={cn(
-              'mx-auto h-full w-[2px] transition-colors',
-              leftDragging ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
-            )}
+            ref={drawerScrimRef}
+            onClick={() => setMobileMenuOpen(false)}
+            className="hb-drawer-scrim"
           />
+          <aside ref={drawerPanelRef} className="hb-drawer-panel">
+            {renderSidebar(true)}
+          </aside>
         </div>
-        {leftDragging && <div className="fixed inset-0 z-50 cursor-col-resize" />}
-      </aside>
-
-      {/* Mobile Drawer */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setMobileMenuOpen(false);
-            }}
-            className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[2px] lg:hidden"
-          >
-            <motion.aside
-              initial={{ x: -272 }}
-              animate={{ x: 0 }}
-              exit={{ x: -272 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-              className="h-full w-[272px] border-r border-[var(--border-subtle)] shadow-xl"
-            >
-              {renderSidebar(true)}
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* Main Content Area (100% pure canvas — mobile hamburger injected cleanly via context/prop) */}
       <div className="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]">
-        {/* Compact mobile-only menu bar so nothing ever overlaps messages */}
-        <div className="flex lg:hidden h-12 items-center justify-between border-b border-[var(--border-subtle)] px-3 shrink-0 bg-[var(--bg-canvas)]">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="打开菜单"
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="inline-flex items-center gap-2">
-            <HermesLogo size={20} className="rounded-[6px]" />
-            <span className="font-serif-brand text-base font-bold">Hermes</span>
+        {/* Mobile-only top navigation bar with quick actions */}
+        <div className="lg:hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
+          <div className="flex h-12 items-center justify-between gap-2 px-2.5">
+            <div className="flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerNativeHaptic('light');
+                  setMobileMenuOpen(true);
+                }}
+                aria-label="打开菜单"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:scale-95 transition-transform cursor-pointer shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+                <span
+                  className={cn(
+                    'absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--bg-canvas)]',
+                    wsDotColor,
+                  )}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="inline-flex items-center gap-2 min-w-0 rounded-xl px-1.5 py-1 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              >
+                {!isToolsRoute && !isSettingsRoute && !currentGroupId ? (
+                  <BotAvatar name={activeProfile} profile={activeProfileObj} size={22} />
+                ) : (
+                  <HermesLogo size={20} className="rounded-[6px] shrink-0" />
+                )}
+                <div className="min-w-0 text-left">
+                  <div className="truncate text-[14.5px] font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
+                    {mobileHeaderTitle}
+                  </div>
+                  {!isToolsRoute && !isSettingsRoute && !currentGroupId && currentChatId && (() => {
+                    const cur = sessions.find((s) => s.id === currentChatId);
+                    const rawSub = cur?.title || cur?.preview || '';
+                    if (!rawSub || /^local-[0-9a-f]{16,}$/i.test(rawSub.trim())) return null;
+                    return (
+                      <div className="truncate text-[10.5px] leading-tight text-[var(--text-muted)] max-w-[160px]">
+                        {rawSub}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              {showMobileInspectorBtn && !currentGroupId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerNativeHaptic('light');
+                    selectSeqRef.current++;
+                    navigate('/chat', { state: { isNew: true } });
+                  }}
+                  title="新建会话"
+                  aria-label="新建会话"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:scale-95 transition-transform cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              )}
+              {showMobileInspectorBtn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerNativeHaptic('light');
+                    setRightPanelOpen(!rightPanelOpen);
+                  }}
+                  title="工作台与信息面板"
+                  aria-label="工作台与信息面板"
+                  className={cn(
+                    'inline-flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all cursor-pointer',
+                    rightPanelOpen
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+                  )}
+                >
+                  <PanelRight className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerNativeHaptic('light');
+                  setCommandPaletteOpen(true);
+                }}
+                aria-label="全局搜索"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:scale-95 transition-transform cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setCommandPaletteOpen(true)}
-            aria-label="全局搜索"
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <Search className="w-4 h-4" />
-          </button>
         </div>
 
         <main className="relative flex-1 min-h-0 overflow-hidden">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
+  Columns2,
   Loader2,
   Pencil,
   ShieldAlert,
@@ -9,6 +10,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { BotAvatar, type BotAvatarState } from '@/components/ui/BotAvatar';
+import { PromptCachePill } from '@/components/chat/ContextArcGauge';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import type { ApprovalRequest, ProfileItem } from '@/types/gateway';
@@ -76,6 +78,10 @@ export function ChatHeaderIsland({
   isStreaming,
   streamStartedAt,
   activeToolName,
+  cacheWarmUntil,
+  cacheHitPct,
+  splitPreviewOpen,
+  onToggleSplitPreview,
 }: {
   sessionId?: string;
   sessionTitle: string;
@@ -96,6 +102,10 @@ export function ChatHeaderIsland({
   isStreaming: boolean;
   streamStartedAt?: number;
   activeToolName?: string;
+  cacheWarmUntil?: number | null;
+  cacheHitPct?: number | null;
+  splitPreviewOpen?: boolean;
+  onToggleSplitPreview?: () => void;
 }) {
   const [podOpen, setPodOpen] = useState(false);
   const islandRef = useRef<HTMLDivElement | null>(null);
@@ -131,16 +141,26 @@ export function ChatHeaderIsland({
   }, [podOpen]);
 
   const primaryApproval = pendingApprovals[0];
+  const displayTitle = /^local-[0-9a-f]{16,}$/i.test(sessionTitle.trim())
+    ? `对话 · ${sessionTitle.trim().slice(6, 12)}`
+    : sessionTitle;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center px-4 pt-2.5">
+    <div
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-0 z-20 flex-col items-center px-3 sm:px-4 pt-2.5',
+        // On mobile portrait (< lg), the sleek top navbar already shows Bot/Session title;
+        // only float the Dynamic Island pod when there is live activity (approval/subagent/tool) or renaming!
+        showIslandPod || renaming ? 'flex' : 'hidden lg:flex',
+      )}
+    >
       {/* Soft top dissolve veil so messages fade naturally underneath the floating pill */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-16 -z-10"
         style={{
           background:
-            'linear-gradient(to bottom, var(--bg-canvas) 22%, color-mix(in srgb, var(--bg-canvas) 0%, transparent) 100%)',
+            'linear-gradient(to bottom, var(--bg-canvas) 22%, transparent 100%)',
         }}
       />
 
@@ -149,13 +169,13 @@ export function ChatHeaderIsland({
         ref={islandRef}
         data-chat-header-island=""
         className={cn(
-          'pointer-events-auto relative flex flex-col items-center transition-all duration-300',
+          'pointer-events-auto relative flex flex-col items-center max-w-full transition-all duration-200',
           showIslandPod
             ? cn(
                 'hb-island-shell overflow-hidden',
-                podOpen ? 'w-[min(520px,calc(100vw-32px))] rounded-[22px]' : 'w-[min(360px,calc(100vw-32px))] rounded-[22px]',
+                podOpen ? 'w-[min(540px,calc(100vw-24px))] rounded-[22px]' : 'w-[min(420px,calc(100vw-24px))] rounded-[22px]',
               )
-            : 'max-w-[min(420px,calc(100%-32px))]',
+            : 'max-w-[min(520px,calc(100%-24px))]',
         )}
       >
         {/* Top Row: Frosted Glass Pill */}
@@ -166,7 +186,7 @@ export function ChatHeaderIsland({
               onSubmitRename();
             }}
             className={cn(
-              'flex h-10 items-center gap-2 px-2.5',
+              'flex h-10 max-w-full items-center gap-2 px-2.5',
               !showIslandPod && 'hb-glass-pill rounded-full',
               showIslandPod && 'w-full justify-center',
             )}
@@ -184,13 +204,13 @@ export function ChatHeaderIsland({
               }}
               autoFocus
               aria-label="重命名会话"
-              className="h-7 w-56 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-strong)] px-3 text-center text-[13px] text-[var(--text-primary)] focus:outline-none"
+              className="h-7 w-48 sm:w-56 max-w-full rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-strong)] px-3 text-center text-[13px] text-[var(--text-primary)] focus:outline-none"
             />
           </form>
         ) : (
           <div
             className={cn(
-              'hb-pill-trigger group relative flex h-10 items-center gap-2 pl-2 pr-3 transition-transform active:scale-[0.97]',
+              'hb-pill-trigger group relative flex h-10 max-w-full min-w-0 items-center gap-2 pl-2 pr-3 transition-transform active:scale-[0.97]',
               showIslandPod
                 ? 'w-full justify-between px-3'
                 : 'hb-glass-pill rounded-full hover:bg-[var(--bg-surface)]',
@@ -204,14 +224,23 @@ export function ChatHeaderIsland({
               className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer focus:outline-none"
             >
               <BotAvatar name={profileName} profile={profile} size={24} state={avatarState} live />
-              <span className="truncate text-[13.5px] font-medium text-[var(--text-primary)]">
-                {sessionTitle}
+              <span className="min-w-0 truncate text-[13.5px] font-medium text-[var(--text-primary)]">
+                {displayTitle}
               </span>
               {isStreaming && !showIslandPod && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ok-soft)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ok)] shrink-0">
                   <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)] animate-pulse" />
                   {streamStartedAt ? <ElapsedClock startedAt={streamStartedAt} /> : '回复中'}
                 </span>
+              )}
+              {!isStreaming && (
+                <PromptCachePill
+                  warmUntil={cacheWarmUntil}
+                  cacheHitPct={cacheHitPct}
+                  compact
+                  onlyCountdown
+                  className="hidden sm:inline-flex"
+                />
               )}
               <span
                 className="hb-pill-go hidden xl:inline-flex items-center justify-center overflow-hidden text-[var(--text-muted)] shrink-0"
@@ -221,20 +250,36 @@ export function ChatHeaderIsland({
               </span>
             </button>
 
-            {sessionId && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStartRename();
-                }}
-                title="重命名会话"
-                aria-label="重命名会话"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer shrink-0 -mr-1"
-              >
-                <Pencil className="w-3 h-3" />
-              </button>
-            )}
+            <div className="flex items-center gap-0.5 shrink-0 -mr-1">
+              {sessionId && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartRename();
+                  }}
+                  title="重命名会话"
+                  aria-label="重命名会话"
+                  className="touch-reveal inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer shrink-0"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
+              {onToggleSplitPreview && splitPreviewOpen && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSplitPreview();
+                  }}
+                  title="关闭分屏预览"
+                  aria-label="关闭分屏预览"
+                  className="hidden xl:inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)] transition-all cursor-pointer shrink-0"
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
 

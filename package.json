@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash scripts/deploy.sh",
+    "android:apk": "bash scripts/build-android.sh",
+    "android:install": "bash scripts/build-android.sh --install"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

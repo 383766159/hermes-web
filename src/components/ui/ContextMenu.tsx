@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { isNativeAndroid, registerAndroidBackHandler } from '@/lib/nativeBridge';
 import { cn } from '@/lib/cn';
 
 export type ContextMenuEntry =
@@ -23,17 +24,23 @@ export interface ContextMenuProps {
   title?: string;
   subtitle?: string;
   items: ContextMenuEntry[];
+  /** Force mobile Bottom Sheet presentation (auto-enabled on touch / Android / narrow viewports). */
+  asSheet?: boolean;
   onClose: () => void;
 }
 
 const EDGE_MARGIN = 10;
 
-export function ContextMenu({ open, x, y, title, subtitle, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ open, x, y, title, subtitle, items, asSheet, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
+  const useSheet =
+    typeof window !== 'undefined' &&
+    Boolean(asSheet || isNativeAndroid() || window.innerWidth < 768);
+
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || useSheet) return;
     const el = menuRef.current;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -46,15 +53,20 @@ export function ContextMenu({ open, x, y, title, subtitle, items, onClose }: Con
     if (left + w + EDGE_MARGIN > vw) left = Math.max(EDGE_MARGIN, vw - w - EDGE_MARGIN);
     if (top + h + EDGE_MARGIN > vh) top = Math.max(EDGE_MARGIN, vh - h - EDGE_MARGIN);
     setPos({ left, top });
-  }, [open, x, y, items.length]);
+  }, [open, useSheet, x, y, items.length]);
+
+  // Android Back button closes open sheet/menu first
+  useEffect(() => {
+    if (!open) return;
+    return registerAndroidBackHandler(() => {
+      onClose();
+      return true;
+    });
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
 
-    const handlePointerDown = (e: PointerEvent) => {
-      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
-      onClose();
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -62,10 +74,21 @@ export function ContextMenu({ open, x, y, title, subtitle, items, onClose }: Con
         onClose();
       }
     };
+    window.addEventListener('keydown', handleKeyDown, true);
+
+    if (useSheet) {
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown, true);
+      };
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      onClose();
+    };
     const handleResizeOrScroll = () => onClose();
 
     window.addEventListener('pointerdown', handlePointerDown, true);
-    window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleResizeOrScroll);
     window.addEventListener('scroll', handleResizeOrScroll, true);
     return () => {
@@ -74,14 +97,119 @@ export function ContextMenu({ open, x, y, title, subtitle, items, onClose }: Con
       window.removeEventListener('resize', handleResizeOrScroll);
       window.removeEventListener('scroll', handleResizeOrScroll, true);
     };
-  }, [open, onClose]);
+  }, [open, useSheet, onClose]);
 
   if (typeof document === 'undefined') return null;
 
   return createPortal(
     <AnimatePresence>
-      {open && (
+      {open && useSheet ? (
         <motion.div
+          key="context-sheet-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          className="fixed inset-0 z-[75] flex items-end justify-center bg-black/45"
+        >
+          <motion.div
+            ref={menuRef}
+            role="menu"
+            aria-label={title || '快捷操作菜单'}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-lg rounded-t-3xl bg-[var(--bg-surface)] border-t border-[var(--border-strong)] shadow-2xl select-none max-h-[82vh] flex flex-col overflow-hidden safe-area-bottom"
+          >
+            {/* Drag Handle */}
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+            </div>
+
+            {title && (
+              <div className="px-5 pt-1 pb-3 border-b border-[var(--border-subtle)] shrink-0">
+                <div className="text-sm font-semibold text-[var(--text-primary)] truncate">{title}</div>
+                {subtitle && (
+                  <div className="text-xs font-mono-code text-[var(--text-muted)] truncate mt-0.5">
+                    {subtitle}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+              {items.map((entry, idx) => {
+                if (entry.type === 'divider') {
+                  return (
+                    <div
+                      key={entry.id ?? `div-${idx}`}
+                      role="separator"
+                      className="my-2 mx-2 border-t border-[var(--border-subtle)]"
+                    />
+                  );
+                }
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={entry.disabled}
+                    onClick={() => {
+                      if (entry.disabled) return;
+                      onClose();
+                      entry.onSelect();
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-[14.5px] font-medium text-left transition-colors active:bg-[var(--bg-active)]',
+                      entry.disabled
+                        ? 'opacity-40 cursor-not-allowed text-[var(--text-muted)]'
+                        : entry.danger
+                          ? 'text-[var(--err)] hover:bg-[var(--err-soft)] cursor-pointer'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer',
+                    )}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      {entry.icon && (
+                        <span
+                          className={cn(
+                            'shrink-0 flex items-center justify-center',
+                            entry.danger ? 'text-[var(--err)]' : 'text-[var(--text-muted)]',
+                          )}
+                        >
+                          {entry.icon}
+                        </span>
+                      )}
+                      <span className="truncate">{entry.label}</span>
+                    </span>
+                    {entry.hint && (
+                      <span className="text-xs text-[var(--text-muted)] shrink-0 tabular-nums">
+                        {entry.hint}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-3 pt-1.5 pb-3 border-t border-[var(--border-subtle)] shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full rounded-2xl bg-[var(--bg-surface-2)] py-2.5 text-sm font-medium text-[var(--text-primary)] active:bg-[var(--bg-active)] transition-colors cursor-pointer"
+              >
+                取消
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      ) : open ? (
+        <motion.div
+          key="context-desktop-popover"
           ref={menuRef}
           role="menu"
           aria-label={title || '快捷操作菜单'}
@@ -158,7 +286,7 @@ export function ContextMenu({ open, x, y, title, subtitle, items, onClose }: Con
             })}
           </div>
         </motion.div>
-      )}
+      ) : null}
     </AnimatePresence>,
     document.body,
   );

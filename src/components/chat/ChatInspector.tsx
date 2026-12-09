@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
@@ -18,13 +19,16 @@ import {
   Folder,
   GitBranch,
   Home,
+  Inbox as InboxIcon,
   Link2,
   ListTree,
   Loader2,
+  Maximize2,
   MessageSquare,
   Pause,
   Pin,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   Search,
@@ -36,7 +40,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { apiGet, apiPost, withProfile } from '@/lib/api';
+import { apiGet, apiPost, apiPut, withProfile } from '@/lib/api';
 import {
   asList,
   extractMessageImages,
@@ -50,9 +54,17 @@ import { useGlide } from '@/lib/motion';
 import { queryClient } from '@/lib/queryClient';
 import { useUiStore, type ChatInspectorTab } from '@/stores/uiStore';
 import { useChatStore } from '@/stores/chatStore';
-import { sessionRecencyMs, useModelInfo, useProfileConfig } from '@/hooks/useGatewayQueries';
+import {
+  sessionRecencyMs,
+  useInbox,
+  useModelInfo,
+  useProfileConfig,
+  useSessionWorktrees,
+} from '@/hooks/useGatewayQueries';
 import type { FsEntry, ProfileItem, SessionMessage, SessionSummary } from '@/types/gateway';
 import { BotAvatar, type BotAvatarState } from '@/components/ui/BotAvatar';
+import { useCacheCountdown, WorktreeBranchesStrip } from '@/components/chat/ContextArcGauge';
+import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { Button } from '@/components/ui/Button';
 import { BinaryFilePreviewCard } from '@/components/ui/MediaElements';
 import { Modal } from '@/components/ui/Modal';
@@ -67,11 +79,12 @@ import {
 import { cn } from '@/lib/cn';
 import { toast } from 'sonner';
 
-type NormalizedTab = 'overview' | 'workspace' | 'artifacts';
+type NormalizedTab = 'overview' | 'workspace' | 'artifacts' | 'preview';
 
 function normalizeInspectorTab(tab: ChatInspectorTab): NormalizedTab {
   if (tab === 'workspace' || tab === 'files' || tab === 'changes') return 'workspace';
   if (tab === 'artifacts') return 'artifacts';
+  if (tab === 'preview') return 'preview';
   return 'overview';
 }
 
@@ -211,6 +224,7 @@ export function ChatInspector({
   onBranch,
   onDelete,
   onOpenSearch,
+  mobileSheet = false,
 }: {
   sessionId?: string;
   session?: SessionSummary;
@@ -232,6 +246,7 @@ export function ChatInspector({
   onBranch?: () => void;
   onDelete?: () => void;
   onOpenSearch?: () => void;
+  mobileSheet?: boolean;
 }) {
   const navigate = useNavigate();
   const rawTab = useUiStore((s) => s.rightPanelTab);
@@ -239,6 +254,9 @@ export function ChatInspector({
   const setOpen = useUiStore((s) => s.setRightPanelOpen);
   const panelWidth = useUiStore((s) => s.rightPanelWidth);
   const setPanelWidth = useUiStore((s) => s.setRightPanelWidth);
+  const splitPreview = useUiStore((s) => s.splitPreview);
+  const openSplitPreview = useUiStore((s) => s.openSplitPreview);
+  const closeSplitPreview = useUiStore((s) => s.closeSplitPreview);
   const setModelPickerOpen = useUiStore((s) => s.setModelPickerOpen);
   const openSettings = useUiStore((s) => s.openSettings);
 
@@ -248,6 +266,25 @@ export function ChatInspector({
 
   const { data: modelInfo } = useModelInfo(profileName);
   const { data: profileConfig } = useProfileConfig(profileName);
+  const { data: worktrees = [] } = useSessionWorktrees(sessionId, profileName);
+  const { data: inboxData } = useInbox(profileName, 10);
+  const {
+    data: mcpServers = [],
+    refetch: refetchMcp,
+  } = useQuery({
+    queryKey: ['mcp-servers', profileName],
+    queryFn: async () => {
+      try {
+        return asList<any>(await apiGet(withProfile('/api/mcp/servers', profileName)), 'servers', 'items');
+      } catch {
+        return [] as any[];
+      }
+    },
+    staleTime: 30_000,
+  });
+  const [mcpExpanded, setMcpExpanded] = useState(false);
+  const [busyMcpName, setBusyMcpName] = useState<string | null>(null);
+  const [splitHtmlMode, setSplitHtmlMode] = useState<'render' | 'source'>('render');
 
   const [copiedId, setCopiedId] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
@@ -427,6 +464,7 @@ export function ChatInspector({
   const ctxPct = Math.min(100, contextLimit > 0 ? Math.round((clampedContextTokens / contextLimit) * 100) : 0);
   const ctxBarColor =
     ctxPct >= 85 ? 'bg-rose-500' : ctxPct >= 65 ? 'bg-amber-500' : 'bg-[var(--accent)]';
+  const cacheCountdown = useCacheCountdown(realtimeUsage?.cacheWarmUntil);
 
   const cumulativeTokens = useMemo(() => {
     const rtIn = realtimeUsage?.inputTokens ?? 0;
@@ -500,7 +538,7 @@ export function ChatInspector({
   );
 
   // Dual-spring elastic tab glide (DS-Bot SPRING_LEAD / SPRING_TRAIL)
-  const glide = useGlide(`${activeTab}:${gitFiles.length}:${artifacts.length}`);
+  const glide = useGlide(`${activeTab}:${gitFiles.length}:${artifacts.length}:${splitPreview ? 1 : 0}`);
 
   const handleSaveBotName = async () => {
     setEditingBotName(false);
@@ -573,17 +611,30 @@ export function ChatInspector({
   };
 
   const openFilePreview = async (filePath: string) => {
+    const fileName = filePath.split('/').pop() || '预览';
     if (filePath.startsWith('data:image/')) {
-      setPreviewFile({ path: '对话图片', dataUrl: filePath });
+      if (!mobileSheet) {
+        openSplitPreview({ kind: 'image', title: '对话图片', content: filePath });
+      } else {
+        setPreviewFile({ path: '对话图片', dataUrl: filePath });
+      }
       return;
     }
-    setPreviewFile({ path: filePath, loading: true });
+    if (!mobileSheet) {
+      openSplitPreview({ kind: 'file', title: fileName, subtitle: filePath, path: filePath, content: '正在加载…' });
+    } else {
+      setPreviewFile({ path: filePath, loading: true });
+    }
     try {
       if (IMAGE_EXT_RE.test(filePath)) {
         const res = await apiGet<{ dataUrl?: string }>(
           buildFsApiPath('/api/fs/read-data-url', filePath, { profile: profileName, sessionId }),
         );
-        setPreviewFile({ path: filePath, dataUrl: res?.dataUrl });
+        if (!mobileSheet && res?.dataUrl) {
+          openSplitPreview({ kind: 'image', title: fileName, subtitle: filePath, path: filePath, content: res.dataUrl });
+        } else {
+          setPreviewFile({ path: filePath, dataUrl: res?.dataUrl });
+        }
       } else {
         const res = await apiGet<{ text?: string; binary?: boolean }>(
           withProfile(`/api/fs/read-text?path=${encodeURIComponent(filePath)}`, profileName),
@@ -591,11 +642,27 @@ export function ChatInspector({
         if (res?.binary) {
           setPreviewFile({ path: filePath, isBinary: true });
         } else {
-          setPreviewFile({ path: filePath, text: res?.text ?? '' });
+          const text = res?.text ?? '';
+          if (!mobileSheet) {
+            const lower = filePath.toLowerCase();
+            const kind = lower.endsWith('.html') || lower.endsWith('.htm')
+              ? 'html'
+              : lower.endsWith('.md') || lower.endsWith('.markdown')
+                ? 'markdown'
+                : 'file';
+            openSplitPreview({ kind, title: fileName, subtitle: filePath, path: filePath, content: text });
+          } else {
+            setPreviewFile({ path: filePath, text });
+          }
         }
       }
     } catch (err) {
-      setPreviewFile({ path: filePath, text: `读取失败：${(err as Error).message}` });
+      const msg = `读取失败：${(err as Error).message}`;
+      if (!mobileSheet) {
+        openSplitPreview({ kind: 'file', title: fileName, subtitle: filePath, path: filePath, content: msg });
+      } else {
+        setPreviewFile({ path: filePath, text: msg });
+      }
     }
   };
 
@@ -604,9 +671,30 @@ export function ChatInspector({
       const res = await apiGet<{ diff?: string; patch?: string }>(
         `/api/git/file-diff?path=${encodeURIComponent(effectivePath)}&file=${encodeURIComponent(file)}`,
       );
-      setDiffFile({ file, diff: res?.diff || res?.patch || '（无差异）' });
+      const diffText = res?.diff || res?.patch || '（无差异）';
+      if (!mobileSheet) {
+        openSplitPreview({ kind: 'diff', title: file.split('/').pop() || file, subtitle: file, path: file, content: diffText });
+      } else {
+        setDiffFile({ file, diff: diffText });
+      }
     } catch (err) {
       toast.error((err as Error).message);
+    }
+  };
+
+  const handleToggleMcpServer = async (srv: any) => {
+    const nextEnabled = srv.enabled === false;
+    setBusyMcpName(srv.name);
+    try {
+      await apiPut(withProfile(`/api/mcp/servers/${encodeURIComponent(srv.name)}/enabled`, profileName), {
+        enabled: nextEnabled,
+      });
+      await refetchMcp();
+      toast.success(`${srv.name} 已${nextEnabled ? '启用' : '停用'}`);
+    } catch (err) {
+      toast.error(`切换失败：${(err as Error).message}`);
+    } finally {
+      setBusyMcpName(null);
     }
   };
 
@@ -670,35 +758,43 @@ export function ChatInspector({
     { id: 'overview', label: '总览' },
     { id: 'workspace', label: '工作区', count: gitFiles.length > 0 ? gitFiles.length : undefined, tone: 'warn' },
     { id: 'artifacts', label: '产物', count: artifacts.length > 0 ? artifacts.length : undefined, tone: 'neutral' },
+    ...(!mobileSheet && (splitPreview || activeTab === 'preview')
+      ? [{ id: 'preview' as const, label: '预览', tone: 'neutral' as const }]
+      : []),
   ];
 
   const botSubtitle = profile?.description?.trim() || (profileName === 'default' ? '默认智能体' : `@${profileName}`);
 
   return (
     <aside
-      style={{ width: panelWidth }}
-      className="relative flex h-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] shrink-0 select-none"
+      style={mobileSheet ? undefined : { width: panelWidth }}
+      className={cn(
+        'relative flex h-full flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] shrink-0 select-none',
+        mobileSheet && 'w-full',
+      )}
     >
-      {/* Left-edge Drag-to-Resize Grip (DS-Bot .bt-panel-grip) */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="调整右侧栏宽度"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          dragStartRef.current = { x: e.clientX, w: panelWidth };
-          setDraggingResize(true);
-        }}
-        className="group absolute left-0 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
-      >
+      {/* Left-edge Drag-to-Resize Grip (desktop only) */}
+      {!mobileSheet && (
         <div
-          className={cn(
-            'h-full w-[2px] transition-colors',
-            draggingResize ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
-          )}
-        />
-      </div>
-      {draggingResize && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整右侧栏宽度"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dragStartRef.current = { x: e.clientX, w: panelWidth };
+            setDraggingResize(true);
+          }}
+          className="group absolute left-0 top-0 bottom-0 z-30 w-2 cursor-col-resize touch-none"
+        >
+          <div
+            className={cn(
+              'h-full w-[2px] transition-colors',
+              draggingResize ? 'bg-[var(--accent)]' : 'bg-transparent group-hover:bg-[var(--border-strong)]',
+            )}
+          />
+        </div>
+      )}
+      {!mobileSheet && draggingResize && <div className="fixed inset-0 z-50 cursor-col-resize" />}
 
       {/* Top Row: Compact Inline Identity (when off Overview) + Tactile Round Action Buttons */}
       <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-1 shrink-0">
@@ -848,7 +944,10 @@ export function ChatInspector({
           ref={glide.box}
           role="tablist"
           aria-label="工作台视图"
-          className="hb-glide-box grid grid-cols-3 rounded-xl bg-[var(--bg-surface-2)] p-0.5"
+          className={cn(
+            'hb-glide-box grid rounded-xl bg-[var(--bg-surface-2)] p-0.5',
+            TABS.length === 4 ? 'grid-cols-4' : 'grid-cols-3',
+          )}
         >
           <span ref={glide.thumb} className="hb-glide-thumb" aria-hidden="true" />
           {TABS.map((t) => {
@@ -916,7 +1015,7 @@ export function ChatInspector({
                 )}
               </div>
 
-              {/* Context Window Progress Bar + Cumulative Spend & Cache Hit Rate */}
+              {/* Context Window Progress Bar + Cumulative Spend + Cache Hit & Live Countdown + Worktrees */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span
@@ -941,16 +1040,26 @@ export function ChatInspector({
                     style={{ width: `${Math.max(clampedContextTokens > 0 ? 2 : 0, ctxPct)}%` }}
                   />
                 </div>
-                {(cumulativeTokens > 0 || cacheHitPct !== null) && (
+                {(cumulativeTokens > 0 || cacheHitPct !== null || cacheCountdown) && (
                   <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)] tabular-nums">
                     <span>
-                      {cumulativeTokens > 0 ? `会话累计 ${formatCompactNumber(cumulativeTokens)}` : '提示词缓存命中'}
+                      {cumulativeTokens > 0 ? `会话累计 ${formatCompactNumber(cumulativeTokens)}` : '提示词缓存'}
                     </span>
-                    {cacheHitPct !== null && (
-                      <span className="font-medium text-[var(--ok)]">缓存命中 {cacheHitPct}%</span>
+                    {(cacheHitPct !== null || cacheCountdown) && (
+                      <span
+                        className="font-medium text-[var(--ok)] truncate"
+                        title={cacheCountdown ? `Prompt Cache 保活窗口剩余 ${cacheCountdown.label}` : undefined}
+                      >
+                        {cacheHitPct !== null && cacheCountdown
+                          ? `缓存命中 ${cacheHitPct}% · ${cacheCountdown.label}`
+                          : cacheCountdown
+                            ? `缓存保活 ${cacheCountdown.label}`
+                            : `缓存命中 ${cacheHitPct}%`}
+                      </span>
                     )}
                   </div>
                 )}
+                <WorktreeBranchesStrip worktrees={worktrees} />
               </div>
 
               {/* Compact Footer: Live Metrics + Sleek Icon Action Toolbar */}
@@ -1234,6 +1343,102 @@ export function ChatInspector({
                       查看全部 {cronJobs.length} 个任务 →
                     </button>
                   )}
+                </div>
+              )}
+            </section>
+
+            {/* Card 5b: Routines Inbox Quick Summary (Hermes 1.0.0) */}
+            <button
+              type="button"
+              onClick={() => navigate('/inbox')}
+              className="group w-full flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)] px-3 py-2.5 text-left hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <InboxIcon className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--accent)] transition-colors shrink-0" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11.5px] font-semibold text-[var(--text-primary)]">定时收件箱</span>
+                    {(inboxData?.unread_count ?? 0) > 0 && (
+                      <span className="rounded-full bg-[var(--ok-soft)] px-1.5 py-[0.5px] text-[9.5px] font-semibold text-[var(--ok)] tabular-nums">
+                        {inboxData?.unread_count} 未读
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-[10.5px] text-[var(--text-muted)]">
+                    {inboxData?.items?.[0]
+                      ? `${inboxData.items[0].job_name || '例行任务'} · ${inboxData.items[0].preview || '点击查看'}`
+                      : '暂无定时投递结果'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
+            </button>
+
+            {/* Card 5c: Quick MCP Services Status & Live Toggle (Hermes 1.0.0) */}
+            <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => (mcpServers.length > 0 ? setMcpExpanded((v) => !v) : openSettings('mcp'))}
+                  className="flex flex-1 items-center gap-2 min-w-0 text-left cursor-pointer"
+                >
+                  <Plug className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-semibold text-[var(--text-primary)]">MCP 服务</div>
+                    <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                      {mcpServers.length > 0
+                        ? `已启用 ${mcpServers.filter((s: any) => s.enabled !== false).length} / ${mcpServers.length} 个服务`
+                        : '暂未配置 MCP 服务'}
+                    </div>
+                  </div>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openSettings('mcp')}
+                    className="inline-flex items-center gap-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    管理
+                    <ChevronRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+              {mcpExpanded && mcpServers.length > 0 && (
+                <div className="border-t border-[var(--border-subtle)] px-2.5 py-2 space-y-1">
+                  {mcpServers.slice(0, 6).map((srv: any) => {
+                    const enabled = srv.enabled !== false;
+                    const busy = busyMcpName === srv.name;
+                    return (
+                      <div
+                        key={srv.name}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-hover)]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[11.5px] font-medium text-[var(--text-primary)]">{srv.name}</div>
+                          {srv.source === 'plugin' && (
+                            <div className="text-[9.5px] text-[var(--text-muted)]">插件内置 · {srv.plugin}</div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleToggleMcpServer(srv)}
+                          aria-label={`切换 ${srv.name}`}
+                          className={cn(
+                            'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50',
+                            enabled ? 'bg-[var(--ok)]' : 'bg-[var(--bg-surface-2)] border border-[var(--border-subtle)]',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform',
+                              enabled ? 'translate-x-[18px]' : 'translate-x-[3px]',
+                            )}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -1623,6 +1828,146 @@ export function ChatInspector({
               </div>
             )}
           </>
+        )}
+
+        {/* ======================== TAB 4: 分屏预览 (Hermes 1.0.0 Split Pane) ======================== */}
+        {activeTab === 'preview' && (
+          <div className="flex h-full min-h-[340px] flex-col space-y-2.5">
+            {!splitPreview ? (
+              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-4 py-10 text-center space-y-2">
+                <Columns2 className="w-6 h-6 mx-auto text-[var(--text-muted)]" />
+                <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">分屏预览就绪</div>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  在「工作区」点击任意代码文件或 Git 变更，或在「产物」点击 HTML / Markdown / 图片，即可在对话右侧实时分屏对照查看。
+                </p>
+                <div className="pt-1 flex items-center justify-center gap-2">
+                  <Button variant="secondary" size="xs" onClick={() => setTab('workspace')}>
+                    浏览工作区
+                  </Button>
+                  <Button variant="secondary" size="xs" onClick={() => setTab('artifacts')}>
+                    查看产物
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <section className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--shadow-card)]">
+                {/* Split Header */}
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 shrink-0">
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
+                      {splitPreview.title}
+                    </div>
+                    {splitPreview.subtitle && (
+                      <div className="truncate font-mono-code text-[10px] text-[var(--text-muted)]">
+                        {splitPreview.subtitle}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {splitPreview.kind === 'html' && (
+                      <div className="inline-flex rounded-lg bg-[var(--bg-surface-2)] p-0.5 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => setSplitHtmlMode('render')}
+                          className={cn(
+                            'rounded-md px-2 py-0.5 font-medium cursor-pointer',
+                            splitHtmlMode === 'render'
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
+                              : 'text-[var(--text-muted)]',
+                          )}
+                        >
+                          渲染
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSplitHtmlMode('source')}
+                          className={cn(
+                            'rounded-md px-2 py-0.5 font-medium cursor-pointer',
+                            splitHtmlMode === 'source'
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
+                              : 'text-[var(--text-muted)]',
+                          )}
+                        >
+                          源码
+                        </button>
+                      </div>
+                    )}
+                    {splitPreview.path && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          splitPreview.kind === 'diff'
+                            ? setDiffFile({ file: splitPreview.path || splitPreview.title, diff: splitPreview.content })
+                            : setPreviewFile(
+                                splitPreview.kind === 'image'
+                                  ? { path: splitPreview.path || splitPreview.title, dataUrl: splitPreview.content }
+                                  : { path: splitPreview.path || splitPreview.title, text: splitPreview.content },
+                              )
+                        }
+                        title="放大至全屏弹窗"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Maximize2 className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={closeSplitPreview}
+                      title="关闭当前预览"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Split Body */}
+                <div className="flex-1 min-h-0 overflow-auto p-3">
+                  {splitPreview.kind === 'image' ? (
+                    <img
+                      src={splitPreview.content}
+                      alt={splitPreview.title}
+                      className="mx-auto max-h-[65vh] rounded-lg border border-[var(--border-subtle)] object-contain"
+                    />
+                  ) : splitPreview.kind === 'html' && splitHtmlMode === 'render' ? (
+                    <iframe
+                      title={splitPreview.title}
+                      sandbox="allow-scripts"
+                      srcDoc={splitPreview.content}
+                      className="h-[64vh] w-full rounded-lg border border-[var(--border-subtle)] bg-white"
+                    />
+                  ) : splitPreview.kind === 'markdown' ? (
+                    <div className="text-[12.5px] leading-relaxed select-text">
+                      <MarkdownRenderer content={splitPreview.content} profile={profileName} sessionId={sessionId} />
+                    </div>
+                  ) : splitPreview.kind === 'diff' ? (
+                    <pre className="rounded-lg bg-[var(--code-bg)] p-3 text-[11px] font-mono-code whitespace-pre-wrap select-text leading-relaxed">
+                      {splitPreview.content.split('\n').map((line, i) => (
+                        <div
+                          key={i}
+                          className={
+                            line.startsWith('+') && !line.startsWith('+++')
+                              ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/8 -mx-3 px-3'
+                              : line.startsWith('-') && !line.startsWith('---')
+                                ? 'text-rose-600 dark:text-rose-400 bg-rose-500/8 -mx-3 px-3'
+                                : line.startsWith('@@')
+                                  ? 'text-[var(--accent)] opacity-85'
+                                  : ''
+                          }
+                        >
+                          {line}
+                        </div>
+                      ))}
+                    </pre>
+                  ) : (
+                    <pre className="rounded-lg bg-[var(--code-bg)] p-3 text-[11px] font-mono-code whitespace-pre-wrap select-text leading-relaxed">
+                      {splitPreview.content}
+                    </pre>
+                  )}
+                </div>
+              </section>
+            )}
+          </div>
         )}
       </div>
 

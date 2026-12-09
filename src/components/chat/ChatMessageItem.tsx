@@ -24,10 +24,13 @@ import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { ZoomableImage } from '@/components/ui/MediaElements';
 import { BotAvatar, resolveBotAvatarState } from '@/components/ui/BotAvatar';
 import { Badge } from '@/components/ui/Badge';
+import { ContextMenu, type ContextMenuEntry } from '@/components/ui/ContextMenu';
 import { ReplyGuide } from '@/components/chat/ReplyGuide';
 import { InlineChangesCard } from '@/components/chat/InlineChangesCard';
 import { TurnProcess } from '@/components/chat/TurnProcess';
 import { ASSISTANT_HUGE_FOLD_LIMIT, computeFoldPreview, USER_FOLD_LIMIT } from '@/lib/fold';
+import { copyTextReliable } from '@/lib/nativeBridge';
+import { useLongPress } from '@/hooks/useLongPress';
 import { useUiStore } from '@/stores/uiStore';
 import {
   extractMessageImages,
@@ -720,6 +723,8 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
   const [resubmitting, setResubmitting] = useState(false);
+  const [msgMenu, setMsgMenu] = useState<{ x: number; y: number; isTouch: boolean } | null>(null);
+  const longPress = useLongPress();
   const replyBoxRef = useRef<HTMLDivElement | null>(null);
   const chatLayout = useUiStore((s) => s.chatLayout);
   const role = msg.role;
@@ -749,11 +754,72 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   const isUser = role === 'user';
 
   const handleCopy = () => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+    void copyTextReliable(text).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+      }
     });
   };
+
+  const userMenuItems: ContextMenuEntry[] = [
+    ...(text
+      ? [
+          {
+            id: 'copy-user',
+            label: '复制消息',
+            icon: <Copy className="w-4 h-4" />,
+            onSelect: handleCopy,
+          },
+        ]
+      : []),
+    ...(text && onEditResend
+      ? [
+          {
+            id: 'edit-resend',
+            label: '编辑并重新发送',
+            icon: <Pencil className="w-4 h-4" />,
+            onSelect: () => {
+              setEditDraft(text);
+              setEditing(true);
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const assistantMenuItems: ContextMenuEntry[] = [
+    ...(text
+      ? [
+          {
+            id: 'copy-assistant',
+            label: '复制回复全文',
+            icon: <Copy className="w-4 h-4" />,
+            onSelect: handleCopy,
+          },
+        ]
+      : []),
+    ...(onRegenerate
+      ? [
+          {
+            id: 'regen',
+            label: '重新生成回复',
+            icon: <RotateCcw className="w-4 h-4" />,
+            onSelect: () => void onRegenerate(),
+          },
+        ]
+      : []),
+    ...(onBranch
+      ? [
+          {
+            id: 'branch',
+            label: '从此处创建分支',
+            icon: <GitBranch className="w-4 h-4" />,
+            onSelect: onBranch,
+          },
+        ]
+      : []),
+  ];
 
   if (isUser) {
     const isFolded = Boolean(userFold && !expanded);
@@ -821,7 +887,15 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         ) : (
           <>
             <div
-              className="max-w-[82%] sm:max-w-[74%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed border border-[var(--bubble-user-border)]"
+              {...(userMenuItems.length > 0
+                ? longPress.bind((pos) => setMsgMenu({ x: pos.x, y: pos.y, isTouch: true }))
+                : {})}
+              onContextMenu={(e) => {
+                if (userMenuItems.length === 0) return;
+                e.preventDefault();
+                setMsgMenu({ x: e.clientX, y: e.clientY, isTouch: false });
+              }}
+              className="long-press-target max-w-[85%] sm:max-w-[74%] rounded-2xl px-4 py-2.5 text-[0.9375rem] leading-relaxed border border-[var(--bubble-user-border)]"
               style={{
                 background: 'var(--bubble-user)',
                 color: 'var(--bubble-user-text, var(--text-primary))',
@@ -859,7 +933,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
                 </button>
               )}
             </div>
-            <div className="mt-1 flex items-center gap-2.5 text-[10.5px] text-[var(--text-muted)] opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="touch-reveal mt-1 flex items-center gap-2.5 text-[10.5px] text-[var(--text-muted)] opacity-0 group-hover:opacity-100 transition-opacity">
               {msg.timestamp && <span className="tabular-nums">{formatTimeClock(msg.timestamp)}</span>}
               {text && (
                 <button type="button" onClick={handleCopy} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
@@ -882,6 +956,15 @@ export const ChatMessageItem = memo(function ChatMessageItem({
             </div>
           </>
         )}
+        <ContextMenu
+          open={Boolean(msgMenu) && userMenuItems.length > 0}
+          x={msgMenu?.x ?? 0}
+          y={msgMenu?.y ?? 0}
+          asSheet={msgMenu?.isTouch}
+          title="我的消息"
+          items={userMenuItems}
+          onClose={() => setMsgMenu(null)}
+        />
       </article>
     );
   }
@@ -912,7 +995,17 @@ export const ChatMessageItem = memo(function ChatMessageItem({
       )}
     >
       {showHeader && (
-        <div className="mb-1.5 flex items-center gap-2">
+        <div
+          {...(assistantMenuItems.length > 0
+            ? longPress.bind((pos) => setMsgMenu({ x: pos.x, y: pos.y, isTouch: true }))
+            : {})}
+          onContextMenu={(e) => {
+            if (assistantMenuItems.length === 0) return;
+            e.preventDefault();
+            setMsgMenu({ x: e.clientX, y: e.clientY, isTouch: false });
+          }}
+          className="long-press-target mb-1.5 flex items-center gap-2"
+        >
           <BotAvatar name={profileKey} size={22} />
           <span className="text-[13px] font-semibold text-[var(--text-primary)]">{botName}</span>
           {msg.timestamp && (
@@ -921,7 +1014,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         </div>
       )}
 
-      <div className="pl-7">
+      <div className="pl-0 sm:pl-7">
         {processParts && processParts.length > 0 ? (
           <TurnProcess
             parts={processParts}
@@ -985,7 +1078,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         {toolsToShow.length > 0 && <InlineChangesCard tools={toolsToShow} />}
 
         {hasFinalReply && text && (
-          <div className="mt-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="touch-reveal mt-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               type="button"
               onClick={handleCopy}
@@ -1015,6 +1108,15 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           </div>
         )}
       </div>
+      <ContextMenu
+        open={Boolean(msgMenu) && assistantMenuItems.length > 0}
+        x={msgMenu?.x ?? 0}
+        y={msgMenu?.y ?? 0}
+        asSheet={msgMenu?.isTouch}
+        title={botName}
+        items={assistantMenuItems}
+        onClose={() => setMsgMenu(null)}
+      />
     </article>
   );
 });

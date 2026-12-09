@@ -35,12 +35,18 @@ import { AtMentionMenu, applyAtMention, extractAtQuery, type AtMatch, type AtMen
 import { QueueTray } from '@/components/chat/QueueTray';
 import { TemplatesPopover } from '@/components/chat/TemplatesPopover';
 import { Select } from '@/components/ui/Select';
+import { triggerNativeHaptic } from '@/lib/nativeBridge';
 import { cn } from '@/lib/cn';
 import { toast } from 'sonner';
 
 const BUILTIN_SLASH = [
   { name: '/side', desc: '不打断主对话，侧边快速追问' },
-  { name: '/new', desc: '开启新会话' },
+  { name: '/new', desc: '开启新会话（可接标题：/new 标题）' },
+  { name: '/context', desc: '查看上下文明细与 Prompt Cache 保活窗口' },
+  { name: '/mcp', desc: '查看与控制 MCP 服务状态' },
+  { name: '/loop', desc: '周期例行巡检（1.0.0 合并原 /heartbeat）' },
+  { name: '/reload mcp', desc: '热重载 MCP 服务配置' },
+  { name: '/reload skills', desc: '热重载本地与插件技能' },
   { name: '/branch', desc: '从当前节点创建分支' },
   { name: '/compress', desc: '压缩上下文历史' },
   { name: '/diff', desc: '查看工作区 Git 差异' },
@@ -49,7 +55,7 @@ const BUILTIN_SLASH = [
   { name: '/goal', desc: '设定长期目标并持续推进' },
   { name: '/rollback', desc: '回滚到检查点' },
   { name: '/moa', desc: '多模型协同推理' },
-  { name: '/usage', desc: '查看 Token 与限额' },
+  { name: '/usage', desc: '查看 Token、缓存倒计时与限额' },
   { name: '/memory', desc: '查看记忆状态' },
   { name: '/skills', desc: '列出可用技能' },
 ];
@@ -591,17 +597,17 @@ export function ChatComposer({
         )}
       </AnimatePresence>
 
-      {/* Clean Minimal Strip Above Input (Model pill + Thinking Effort pill + Context & Approval) */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Clean Minimal Strip Above Input (horizontally scrollable on narrow mobile screens) */}
+      <div className="flex items-center justify-between gap-2 px-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
+        <div className="flex items-center gap-1.5 min-w-0 shrink">
           <button
             type="button"
             onClick={() => setModelPickerOpen(true)}
-            title="点击切换主模型"
-            className="inline-flex items-center gap-1.5 h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors cursor-pointer min-w-0"
+            title={`点击切换主模型：${modelInfo?.model || '未选择'}`}
+            className="inline-flex items-center gap-1.5 h-7 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors cursor-pointer min-w-0 shrink"
           >
             <Sparkles className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
-            <span className="text-[11.5px] max-w-[180px] truncate">{modelInfo?.model || '选择模型'}</span>
+            <span className="text-[11.5px] max-w-[105px] sm:max-w-[136px] 2xl:max-w-[185px] truncate">{modelInfo?.model || '选择模型'}</span>
             <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
           </button>
 
@@ -623,9 +629,12 @@ export function ChatComposer({
           />
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+        <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] shrink-0">
           {contextUsedTokens > 0 && (
-            <span className="tabular-nums" title={`上下文占用 ${formatCompactNumber(contextUsedTokens)} / ${formatCompactNumber(contextLimit)}`}>
+            <span
+              className="tabular-nums xl:hidden 2xl:inline mr-1"
+              title={`上下文占用 ${formatCompactNumber(contextUsedTokens)} / ${formatCompactNumber(contextLimit)}`}
+            >
               {formatCompactNumber(contextUsedTokens)} ({ctxPct}%)
             </span>
           )}
@@ -634,13 +643,13 @@ export function ChatComposer({
             onClick={() => setTemplatesOpen((v) => !v)}
             title="常用指令模板"
             className={cn(
-              'inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer',
+              'inline-flex items-center gap-1 rounded-lg px-1.5 py-1 transition-colors cursor-pointer shrink-0',
               templatesOpen
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
                 : 'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
             )}
           >
-            <Bookmark className="w-3.5 h-3.5" />
+            <Bookmark className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">模板</span>
           </button>
           {onToggleSide && (
@@ -649,13 +658,13 @@ export function ChatComposer({
               onClick={onToggleSide}
               title="侧边追问 (/side)，不打断主对话"
               className={cn(
-                'inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer',
+                'inline-flex items-center gap-1 rounded-lg px-1.5 py-1 transition-colors cursor-pointer shrink-0',
                 sideOpen
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
                   : 'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
               )}
             >
-              <MessageSquareDashed className="w-3.5 h-3.5" />
+              <MessageSquareDashed className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">侧边追问</span>
             </button>
           )}
@@ -663,9 +672,9 @@ export function ChatComposer({
             type="button"
             onClick={cycleApproval}
             title="点击切换审批模式"
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
           >
-            <ApprovalIcon className={cn('w-3.5 h-3.5', approvalMode === 'off' && 'text-[var(--warn)]')} />
+            <ApprovalIcon className={cn('w-3.5 h-3.5 shrink-0', approvalMode === 'off' && 'text-[var(--warn)]')} />
             <span className="hidden sm:inline">
               {approvalMode === 'smart' ? '智能审批' : approvalMode === 'manual' ? '手动审批' : '免审批'}
             </span>
@@ -947,10 +956,10 @@ export function ChatComposer({
             onPaste={onPaste}
             placeholder={
               streaming
-                ? '回复进行中：Enter 排队，⌘/Ctrl+Enter 立即打断…'
-                : '发消息，输入 / 命令或 @ 提及，粘贴长文本自动折叠…'
+                ? '回复进行中：输入可排队或打断…'
+                : '发消息，输入 / 命令或 @ 提及…'
             }
-            className="block flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none max-h-[180px]"
+            className="block flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none max-h-[180px] [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
           />
 
           {streaming ? (
@@ -989,7 +998,10 @@ export function ChatComposer({
                 key="stop-btn"
                 type="button"
                 disabled={stopping}
-                onClick={onStop}
+                onClick={() => {
+                  triggerNativeHaptic('warning');
+                  onStop();
+                }}
                 title="终止当前对话"
                 aria-label="终止当前对话"
                 className={cn(
@@ -1007,7 +1019,10 @@ export function ChatComposer({
               key="send-btn"
               type="button"
               disabled={sending || (!text.trim() && !hasStagedItems)}
-              onClick={() => void handleSubmit('default')}
+              onClick={() => {
+                triggerNativeHaptic('light');
+                void handleSubmit('default');
+              }}
               title="发送"
               className="hb-pop-in mb-0.5 inline-flex h-8 w-8 items-center justify-center rounded-full bg-ink-btn hover:opacity-90 active:scale-90 disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
             >

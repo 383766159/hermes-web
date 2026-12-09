@@ -1,5 +1,25 @@
 import type { Connection } from '@/types/gateway';
 import { useAuthStore } from '@/stores/authStore';
+import { isNativeAndroid } from '@/lib/nativeBridge';
+
+/** Merge two `k=v; k2=v2` cookie jars by cookie name so partial `Set-Cookie` refreshes never drop `rt`/`provider`. */
+export function mergeCookieJar(existingJar: string, incomingJar: string): string {
+  const map = new Map<string, string>();
+  for (const raw of [existingJar, incomingJar]) {
+    if (!raw) continue;
+    for (const part of raw.split(';')) {
+      const trimmed = part.trim();
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const name = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim();
+      if (name) map.set(name, val);
+    }
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
 
 export class GatewayError extends Error {
   constructor(
@@ -71,6 +91,7 @@ export async function loginWithPassword(
   baseUrl: string,
   username: string,
   password: string,
+  remember = true,
 ): Promise<{ ok: true; connection: Connection } | { ok: false; error: string }> {
   const base = trimSlash(baseUrl);
   const same = isSameOrigin(base);
@@ -97,15 +118,26 @@ export async function loginWithPassword(
     const res = await fetch('/__gw/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ base, username, password, provider: 'basic' }),
+      body: JSON.stringify({ base, username, password, provider: 'basic', remember }),
     });
-    const data = (await res.json()) as { ok?: boolean; base?: string; jar?: string; error?: string };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      base?: string;
+      jar?: string;
+      persistent?: boolean;
+      error?: string;
+    };
     if (!data.ok || !data.jar) {
       return { ok: false, error: data.error || '登录失败，请检查网关地址与凭据' };
     }
     return {
       ok: true,
-      connection: { baseUrl: data.base || base, jar: data.jar, username },
+      connection: {
+        baseUrl: data.base || base,
+        jar: data.jar,
+        username,
+        persistent: Boolean(data.persistent),
+      },
     };
   } catch (err) {
     return { ok: false, error: `连接失败：${(err as Error).message}` };
@@ -115,13 +147,105 @@ export async function loginWithPassword(
 export async function loginWithToken(
   baseUrl: string,
   token: string,
+  remember = true,
 ): Promise<{ ok: true; connection: Connection } | { ok: false; error: string }> {
-  const conn: Connection = { baseUrl: trimSlash(baseUrl), jar: '', token: token.trim(), username: 'token' };
+  const cleanBase = trimSlash(baseUrl);
+  const cleanToken = token.trim();
+  const conn: Connection = {
+    baseUrl: cleanBase,
+    jar: '',
+    token: cleanToken,
+    username: 'token',
+    persistent: isNativeAndroid() && remember,
+  };
   try {
     await rawRequest<unknown>(conn, '/api/sessions?limit=1');
+    if (isNativeAndroid()) {
+      await fetch('/__gw/native/token-login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ base: cleanBase, token: cleanToken, remember }),
+      }).catch(() => undefined);
+    }
     return { ok: true, connection: conn };
   } catch (err) {
     return { ok: false, error: `令牌校验失败：${(err as Error).message}` };
+  }
+}
+
+/** Restore persistent session from Android Keystore-backed native local proxy on cold start. */
+export async function probeNativeAndroidSession(): Promise<Connection | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await fetch('/__gw/native/session', {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      authenticated?: boolean;
+      base?: string;
+      jar?: string;
+      token?: string;
+      username?: string;
+      persistent?: boolean;
+    };
+    if (!data.ok || !data.authenticated || !data.base) return null;
+    return {
+      baseUrl: data.base,
+      jar: data.jar || '',
+      token: data.token || undefined,
+      username: data.username || 'admin',
+      persistent: Boolean(data.persistent),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Proactively trigger single-flight silent re-login inside the Android native proxy. */
+export async function requestNativeReauth(): Promise<Connection | null> {
+  if (!isNativeAndroid()) return null;
+  try {
+    const res = await fetch('/__gw/native/reauth', {
+      method: 'POST',
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      base?: string;
+      jar?: string;
+      token?: string;
+      username?: string;
+      persistent?: boolean;
+    };
+    if (!data.ok || !data.base) return null;
+    return {
+      baseUrl: data.base,
+      jar: data.jar || '',
+      token: data.token || undefined,
+      username: data.username || 'admin',
+      persistent: Boolean(data.persistent),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Wipe encrypted credentials & cookies inside Android native proxy on explicit user logout. */
+export async function logoutNativeSession(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await fetch('/__gw/native/logout', {
+      method: 'POST',
+      headers: { accept: 'application/json' },
+    });
+  } catch {
+    // ignore
   }
 }
 
@@ -237,6 +361,30 @@ export async function apiGetBlob(path: string): Promise<{ blob: Blob; contentTyp
   }
   const blob = await res.blob();
   return { blob, contentType: res.headers.get('content-type') || blob.type || 'application/octet-stream' };
+}
+
+export async function apiPostBlob(
+  path: string,
+  body: unknown = {},
+): Promise<{ blob: Blob; contentType: string; filename?: string }> {
+  const conn = requireConn();
+  const url = buildRequestUrl(conn, path);
+  const same = isSameOrigin(conn.baseUrl);
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: same ? 'include' : 'same-origin',
+    headers: buildHeaders(conn, { accept: '*/*', 'content-type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new GatewayError(extractErrorDetail(text, `HTTP ${res.status}`), res.status);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('content-disposition') || '';
+  const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
+  const filename = match ? decodeURIComponent(match[1].trim()) : undefined;
+  return { blob, contentType: res.headers.get('content-type') || blob.type || 'application/octet-stream', filename };
 }
 
 export async function apiUploadForm<T>(path: string, formData: FormData): Promise<T> {
