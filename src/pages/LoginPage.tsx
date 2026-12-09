@@ -43,7 +43,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] w-full items-center justify-center overflow-y-auto bg-[var(--bg-sidebar)] px-5 py-8 safe-area-y">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center overflow-y-auto bg-[var(--bg-sidebar)] px-5 pt-[calc(2rem+var(--safe-top))] pb-[calc(2rem+var(--safe-bottom))]">
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

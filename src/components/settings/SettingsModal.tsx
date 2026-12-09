@@ -676,7 +676,7 @@ export function SettingsModal() {
                 )}
 
                 {/* Scrollable Panel Content */}
-                <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-6 safe-area-bottom">
+                <div className="flex-1 overflow-y-auto px-4 sm:px-8 pt-5 sm:pt-6 pb-[calc(1.25rem+var(--safe-bottom))] sm:pb-[calc(1.5rem+var(--safe-bottom))]">
                   <Suspense
                     fallback={
                       <div className="space-y-4">

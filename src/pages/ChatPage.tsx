@@ -596,7 +596,7 @@ export function ChatPage() {
             data-chat-scroll=""
             {...scrollHandlers}
             className={cn(
-              'h-full overflow-y-auto px-3.5 sm:px-7 pb-6 transition-[padding-top] duration-200',
+              'h-full overflow-y-auto px-3.5 sm:px-8 pb-6 transition-[padding-top] duration-200',
               hasIslandPod ? 'pt-24' : 'pt-3 lg:pt-16',
             )}
           >
@@ -853,7 +853,7 @@ export function ChatPage() {
         </div>
 
         {/* Bottom Composer */}
-        <div className="relative z-30 px-3 sm:px-6 pb-3 sm:pb-4 pt-1 shrink-0 safe-area-bottom">
+        <div className="relative z-30 px-3.5 sm:px-8 pt-1 pb-[calc(0.75rem+var(--safe-bottom))] sm:pb-[calc(1.25rem+var(--safe-bottom))] shrink-0">
           <div className="mx-auto max-w-3xl">
             {/* Hermes 1.0.0 "Waiting on teammates" Live Strip */}
             {botDeliveries.length > 0 && (

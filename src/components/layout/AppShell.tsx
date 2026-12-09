@@ -1054,7 +1054,7 @@ export function AppShell() {
       </div>
 
       {/* Bottom Footer: Clean Quick Search (⌘K) + Compact Account & Live Status Bar */}
-      <div className="relative border-t border-[var(--border-subtle)] p-2.5 space-y-1.5 shrink-0 safe-area-bottom">
+      <div className="relative border-t border-[var(--border-subtle)] px-2.5 pt-2.5 pb-[calc(0.625rem+var(--safe-bottom))] space-y-1.5 shrink-0">
         <GatewayStatusPopover
           open={statusPopover === 'bottom'}
           onClose={() => setStatusPopover(null)}

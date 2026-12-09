@@ -235,15 +235,17 @@ html, body, #root {
   -webkit-tap-highlight-color: transparent;
 }
 
-.safe-area-top {
-  padding-top: var(--safe-top);
-}
-.safe-area-bottom {
-  padding-bottom: var(--safe-bottom);
-}
-.safe-area-y {
-  padding-top: var(--safe-top);
-  padding-bottom: var(--safe-bottom);
+@layer utilities {
+  .safe-area-top {
+    padding-top: var(--safe-top);
+  }
+  .safe-area-bottom {
+    padding-bottom: var(--safe-bottom);
+  }
+  .safe-area-y {
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+  }
 }
 
 /* Prevent unwanted Android WebView text-selection callout on long-pressable rows */

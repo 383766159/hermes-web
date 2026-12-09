@@ -748,7 +748,7 @@ export function GroupChatsPage() {
         </div>
 
         {/* Unified Floating Frosted Glass Composer (1:1 aligned with Bot ChatComposer!) */}
-        <div className="relative z-30 px-3 sm:px-6 pb-3 sm:pb-4 pt-2 shrink-0 safe-area-bottom">
+        <div className="relative z-30 px-3.5 sm:px-8 pt-2 pb-[calc(0.75rem+var(--safe-bottom))] sm:pb-[calc(1.25rem+var(--safe-bottom))] shrink-0">
           <div className="max-w-3xl mx-auto">
             <GroupComposer
               queueKey={groupQueueKey}
